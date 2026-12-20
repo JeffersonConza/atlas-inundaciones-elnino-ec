@@ -1,0 +1,28 @@
+# Ideas y borradores locales con datos sin verificar (no publicar)
+Mapa_Accion.txt
+
+# Datos descargados (pesados, se regeneran con los notebooks)
+data/raw/*
+!data/raw/.gitkeep
+# Salidas grandes; solo se versionan tablas/vectores livianos de data/processed
+*.tif
+*.tiff
+*.nc
+*.zip
+
+# Credenciales (GFM, Earthdata, CDS, etc.)
+.env
+*.netrc
+.cdsapirc
+
+# Python / Jupyter
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.venv/
+venv/
+
+# Sistema
+.DS_Store
+Thumbs.db
+desktop.ini

@@ -1,0 +1,17 @@
+# Geoespacial
+geopandas
+rasterio
+rioxarray
+xarray
+shapely
+pyproj
+# Catálogos y APIs
+pystac-client
+planetary-computer
+requests
+python-dotenv
+# Análisis y figuras
+pandas
+numpy
+matplotlib
+jupyterlab

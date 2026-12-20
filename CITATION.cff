@@ -1,0 +1,8 @@
+cff-version: 1.2.0
+message: "Si usas este trabajo, por favor cítalo así."
+title: "Atlas de inundaciones El Niño 2026–27 (Ecuador)"
+authors:
+  - family-names: Conza
+    given-names: Jefferson
+license: MIT
+repository-code: "https://github.com/JeffersonConza/atlas-inundaciones-elnino-ec"
