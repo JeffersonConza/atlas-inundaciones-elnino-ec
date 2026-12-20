@@ -16,6 +16,7 @@ ante la intensificación esperada en febrero–marzo de 2027.
 | 2 | Mapa de recurrencia (pasadas inundadas / pasadas observadas) | pendiente |
 | 3 | Boletín semanal automático (GitHub Actions) | pendiente |
 | 6 | Nota técnica: validación GFM vs. EMSR939 vs. UN-SPIDER | pendiente |
+| 4 | Guía visual para WhatsApp (`guia-whatsapp/`) | pendiente |
 
 ## Datos y fuentes
 
@@ -35,9 +36,11 @@ Detalle de licencias y fechas de descarga en [`data/README.md`](data/README.md).
 ```
 notebooks/        análisis paso a paso (01_..., 02_...)
 src/atlas/        funciones reutilizables
+tests/            pruebas de src/atlas
 data/raw/         descargas (no se versionan)
 data/processed/   resultados livianos publicables (CSV, GeoPackage)
 docs/             página web (GitHub Pages) y fichas PDF/PNG
+guia-whatsapp/    guía visual de preparación (MVP 4)
 ```
 
 ## Cómo reproducir
@@ -54,6 +57,11 @@ jupyter lab
 - El radar subestima la inundación en **zonas urbanas** (agua entre edificios).
 - Sentinel-1 no pasa a diario: inundaciones cortas pueden no registrarse.
 - No detecta **deslizamientos**.
+
+## Cómo trabajamos
+
+Dos asistentes (Claude Code y Antigravity CLI) coordinados por archivos: ver
+[`AGENTS.md`](AGENTS.md), [`TASKS.md`](TASKS.md) y [`DECISIONS.md`](DECISIONS.md).
 
 ## Licencias
 

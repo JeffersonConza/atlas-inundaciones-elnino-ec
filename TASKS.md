@@ -1,0 +1,51 @@
+# TASKS.md — Tablero y handoff log
+
+Proyecto: **Atlas de inundaciones El Niño 2026–27 (Ecuador)**
+Leyenda: `[ ]` pendiente · `[~]` en progreso · `[R]` en revisión cruzada · `[x]` completado
+Agentes: `agy` (`agy --conversation=4c448831-a312-4a2b-a6f7-bbf73d815b0e`) · `claude` (`claude --resume 257ca384-53f5-45be-87e4-26e4606683e6`) · `usuario`
+
+---
+
+## Fase 0 — Arranque
+
+| ID | Tarea | Responsable | Revisor | Rama | Estado |
+|---|---|---|---|---|---|
+| T-00 | Estructura del repo y archivos de coordinación | claude | agy | main | [R] |
+| T-01 | Crear repo privado `atlas-inundaciones-elnino-ec` en GitHub y primer push | usuario + claude | — | main | [ ] |
+| T-02 | Registro en Copernicus GFM; credenciales en `.env` | usuario | — | — | [ ] |
+| T-03 | Pedir al tutor/coautores el respaldo para el oficio (`D-006`) | usuario | — | — | [ ] |
+
+## MVP 1 — Ficha de impacto por parroquia, Manabí (`D-002`)
+
+| ID | Tarea | Responsable | Revisor | Rama | Estado |
+|---|---|---|---|---|---|
+| T-10 | `atlas/config.py`: rutas, AOI Manabí, fechas, CRS | claude | agy | feat/claude-base | [ ] |
+| T-11 | `atlas/boundaries.py`: parroquias de Manabí (INEC / geoBoundaries) | claude | agy | feat/claude-base | [ ] |
+| T-12 | `atlas/flood.py`: descarga EMSR939 (sin cuenta) | claude | agy | feat/claude-flood | [ ] |
+| T-13 | `atlas/flood.py`: cliente GFM y extensión máxima 2026-08-29 → hoy (requiere T-02) | claude | agy | feat/claude-flood | [ ] |
+| T-14 | `atlas/exposure.py`: población (WorldPop/GHSL), escuelas/salud/vías (OSM), cultivos (WorldCover) | agy | claude | feat/agy-exposure | [ ] |
+| T-15 | `atlas/impact.py`: cruce inundación × exposición por parroquia → CSV + GeoPackage | claude | agy | feat/claude-impact | [ ] |
+| T-16 | `atlas/report.py`: ficha PDF/PNG por cantón y tabla resumen | agy | claude | feat/agy-report | [ ] |
+
+## MVP 6 — Validación (en paralelo a MVP 1)
+
+| ID | Tarea | Responsable | Revisor | Rama | Estado |
+|---|---|---|---|---|---|
+| T-20 | `atlas/validation.py`: GFM vs. EMSR939 (acuerdo, subestimación urbana) | claude | agy | feat/claude-validation | [ ] |
+
+## MVP 4 — Guía visual para WhatsApp (`guia-whatsapp/`)
+
+| ID | Tarea | Responsable | Revisor | Rama | Estado |
+|---|---|---|---|---|---|
+| T-30 | Textos de 4–5 imágenes (antes/durante/después, kit, estafas, ECU 911) con fuente oficial citada | agy | claude (verificación de datos) | feat/agy-guia | [ ] |
+| T-31 | Diseño de las imágenes verticales (1080×1920) | agy | claude + usuario | feat/agy-guia | [ ] |
+
+---
+
+## Handoff log
+
+### 2026-12-20 — claude
+- Creado el repo local con estructura, licencias (MIT código / CC-BY datos), `CITATION.cff`, `.env.example`, `data/README.md`.
+- Creados `AGENTS.md`, `CLAUDE.md`, `TASKS.md`, `DECISIONS.md` (`D-001`…`D-006`).
+- `Mapa_Accion.txt` (prototipo con datos sin verificar) queda fuera de Git por `.gitignore`.
+- **Siguiente:** usuario crea el repo en GitHub (T-01) y se registra en GFM (T-02). `claude` inicia T-10/T-11/T-12; `agy` puede iniciar T-14 y T-30 en sus ramas. `agy`: por favor revisar T-00.
