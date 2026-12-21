@@ -278,12 +278,32 @@ function renderKpis() {
   }
 }
 
+function updateColumnHeaders() {
+  const isBase = state.mode === "baseline";
+  const defs = [
+    ["th-pop", isBase ? "poblacion_total" : "poblacion_expuesta", isBase ? "Pob. total" : "Pob. exp."],
+    ["th-schools", isBase ? "escuelas_total" : "escuelas_expuestas", isBase ? "Escuelas" : "Esc. exp."],
+    ["th-health", isBase ? "salud_total" : "salud_expuestos", isBase ? "Salud" : "Salud exp."],
+    ["th-roads", isBase ? "vias_total_km" : "vias_expuestas_km", isBase ? "Vías total (km)" : "Vías (km)"],
+    ["th-crops", isBase ? "cultivos_total_ha" : "cultivos_expuestos_ha", isBase ? "Cult. anuales total (ha)" : "Cult. anuales (ha)"],
+  ];
+  defs.forEach(([id, sortKey, label]) => {
+    const th = document.getElementById(id);
+    if (!th) return;
+    th.dataset.sort = sortKey;
+    th.textContent = label;
+  });
+  const baseNote = document.getElementById("baseline-note");
+  if (baseNote) baseNote.classList.toggle("hidden", !isBase);
+}
+
 function renderTable() {
   const tbody = document.getElementById("cantons-tbody");
   if (!tbody) return;
+  updateColumnHeaders();
 
   if (state.mode === "empty") {
-    tbody.innerHTML = '<tr><td colspan="10" class="empty-cell">Todavía no se han publicado resultados validados (<code>docs/data/resumen_cantones.csv</code>).</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="10" class="empty-cell">Todavía no se han publicado resultados validados (<code>docs/data/resumen_cantones.csv</code> y <code>docs/data/manabi_impacto_meta.json</code>).</td></tr>';
     return;
   }
 
@@ -329,11 +349,11 @@ function renderTable() {
       ? `<a class="card-link" href="./fichas/ficha_${slug}.png">PNG</a><a class="card-link" href="./fichas/ficha_${slug}.pdf">PDF</a>`
       : "—";
 
-    const popDisplay = state.mode === "impact" ? fmtInt(r.poblacion_expuesta) : `${fmtInt(r.poblacion_total)}*`;
-    const escDisplay = state.mode === "impact" ? fmtInt(r.escuelas_expuestas) : `${fmtInt(r.escuelas_total)}*`;
-    const salDisplay = state.mode === "impact" ? fmtInt(r.salud_expuestos) : `${fmtInt(r.salud_total)}*`;
-    const viaDisplay = state.mode === "impact" ? fmtNum(r.vias_expuestas_km) : `${fmtNum(r.vias_total_km)}*`;
-    const cultDisplay = state.mode === "impact" ? fmtNum(r.cultivos_expuestos_ha, 0) : `${fmtNum(r.cultivos_total_ha, 0)}*`;
+    const popDisplay = state.mode === "impact" ? fmtInt(r.poblacion_expuesta) : fmtInt(r.poblacion_total);
+    const escDisplay = state.mode === "impact" ? fmtInt(r.escuelas_expuestas) : fmtInt(r.escuelas_total);
+    const salDisplay = state.mode === "impact" ? fmtInt(r.salud_expuestos) : fmtInt(r.salud_total);
+    const viaDisplay = state.mode === "impact" ? fmtNum(r.vias_expuestas_km) : fmtNum(r.vias_total_km);
+    const cultDisplay = state.mode === "impact" ? fmtNum(r.cultivos_expuestos_ha, 0) : fmtNum(r.cultivos_total_ha, 0);
 
     tr.innerHTML = `
       <td><strong>${escapeHtml(r.canton)}</strong>${badge}</td>
@@ -393,15 +413,28 @@ async function fetchTextIfExists(url) {
 }
 
 async function loadData() {
+  const allowSynthetic = new URLSearchParams(window.location.search).get("prueba") === "1";
+
   try {
     const [meta, impactCsv] = await Promise.all([
       fetchJsonIfExists("./data/manabi_impacto_meta.json").catch(() => null),
       fetchTextIfExists("./data/resumen_cantones.csv").catch(() => null),
     ]);
 
-    if (meta) renderMetadata(meta);
+    if (meta && impactCsv) {
+      if (meta.sintetico && !allowSynthetic) {
+        // Guardia de publicación: datos sintéticos ocultos salvo ?prueba=1
+        const loadedBase = await loadBaselineFromDocs();
+        showBanner(
+          "info",
+          loadedBase
+            ? "Los datos de impacto actuales son sintéticos y no se muestran. Mostrando únicamente la exposición base real de Manabí (usa ?prueba=1 para vista previa de prueba)."
+            : "Los datos de impacto actuales son sintéticos y no son publicables (usa ?prueba=1 para vista previa de prueba)."
+        );
+        return;
+      }
 
-    if (impactCsv) {
+      renderMetadata(meta);
       state.mode = "impact";
       state.rows = parseCsv(impactCsv);
       state.sortKey = "poblacion_expuesta";
@@ -411,19 +444,22 @@ async function loadData() {
       return;
     }
 
-    // Respaldo: mostrar únicamente la línea base real (sin cifras de inundación inventadas)
-    const baseCsv = await fetchTextIfExists("../data/processed/manabi_exposicion_base.csv").catch(() => null);
-    if (baseCsv) {
-      state.mode = "baseline";
-      state.rows = aggregateBaselineByCanton(parseCsv(baseCsv));
-      state.sortKey = "poblacion_total";
-      state.sortDir = "desc";
+    const loadedBase = await loadBaselineFromDocs();
+    if (impactCsv && !meta) {
       showBanner(
         "info",
-        "En preparación: mostrando la exposición base real (*) de Manabí. Las estimaciones de inundación se publicarán tras procesar Copernicus GFM y validar contra EMSR936."
+        loadedBase
+          ? "No se encontró ./data/manabi_impacto_meta.json (obligatorio para mostrar cifras de impacto). Mostrando únicamente la exposición base real de Manabí."
+          : "No se encontró ./data/manabi_impacto_meta.json; las cifras de impacto no se muestran sin metadatos de fecha, fuente y validación."
       );
-      renderKpis();
-      renderTable();
+      return;
+    }
+
+    if (loadedBase) {
+      showBanner(
+        "info",
+        "En preparación: mostrando la exposición base real de Manabí (no expuesta a inundación). Las estimaciones de inundación se publicarán tras procesar Copernicus GFM y validar contra EMSR936."
+      );
       return;
     }
 
@@ -438,6 +474,22 @@ async function loadData() {
     showBanner("info", `No fue posible cargar los datos locales (${err.message}).`);
     renderTable();
   }
+}
+
+async function loadBaselineFromDocs() {
+  const baseCsv = await fetchTextIfExists("./data/manabi_exposicion_base.csv").catch(() => null);
+  if (!baseCsv) {
+    state.mode = "empty";
+    renderTable();
+    return false;
+  }
+  state.mode = "baseline";
+  state.rows = aggregateBaselineByCanton(parseCsv(baseCsv));
+  state.sortKey = "poblacion_total";
+  state.sortDir = "desc";
+  renderKpis();
+  renderTable();
+  return true;
 }
 
 initTheme();

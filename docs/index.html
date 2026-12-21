@@ -81,7 +81,7 @@
       </div>
 
       <p id="coverage-note" class="inline-note hidden">
-        <strong>(!)</strong> Cobertura radar observada menor al 50 % (máscara de exclusión GFM en zonas urbanas densas o sombra de radar) → cifras probablemente subestimadas.
+        <strong>(!)</strong> Cobertura radar observada menor al 50 % → cifras probablemente subestimadas.
       </p>
 
       <div class="table-wrap">
@@ -92,11 +92,11 @@
               <th data-sort="n_parroquias" class="num" scope="col">Parr.</th>
               <th data-sort="area_inundada_km2" class="num" scope="col">Inund. (km²)</th>
               <th data-sort="pct_inundada" class="num" scope="col">% inund.</th>
-              <th data-sort="poblacion_expuesta" class="num" scope="col">Pob. exp.</th>
-              <th data-sort="escuelas_expuestas" class="num" scope="col">Esc. exp.</th>
-              <th data-sort="salud_expuestos" class="num" scope="col">Salud exp.</th>
-              <th data-sort="vias_expuestas_km" class="num" scope="col">Vías (km)</th>
-              <th data-sort="cultivos_expuestos_ha" class="num" scope="col">Cult. anuales (ha)</th>
+              <th id="th-pop" data-sort="poblacion_expuesta" class="num" scope="col">Pob. exp.</th>
+              <th id="th-schools" data-sort="escuelas_expuestas" class="num" scope="col">Esc. exp.</th>
+              <th id="th-health" data-sort="salud_expuestos" class="num" scope="col">Salud exp.</th>
+              <th id="th-roads" data-sort="vias_expuestas_km" class="num" scope="col">Vías (km)</th>
+              <th id="th-crops" data-sort="cultivos_expuestos_ha" class="num" scope="col">Cult. anuales (ha)</th>
               <th scope="col">Ficha</th>
             </tr>
           </thead>
@@ -107,6 +107,9 @@
           </tbody>
         </table>
       </div>
+      <p id="baseline-note" class="inline-note hidden">
+        Mostrando totales base de exposición (no expuestos a inundación) mientras no se publique una corrida real validada de Copernicus GFM.
+      </p>
     </section>
 
     <section aria-labelledby="method-heading" class="section two-col">
