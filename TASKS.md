@@ -19,9 +19,9 @@ Agentes: `agy` (`agy --conversation=4c448831-a312-4a2b-a6f7-bbf73d815b0e`) · `c
 
 | ID | Tarea | Responsable | Revisor | Rama | Estado |
 |---|---|---|---|---|---|
-| T-10 | `atlas/config.py`: rutas, AOI Manabí, fechas, CRS | claude | agy | feat/claude-base | [R] |
-| T-11 | `atlas/boundaries.py`: parroquias de Manabí (INEC vía HDX COD-AB) | claude | agy | feat/claude-base | [R] |
-| T-12 | `atlas/flood.py`: API Rapid Mapping y descarga EMSR (sin cuenta) | claude | agy | feat/claude-base | [R] |
+| T-10 | `atlas/config.py`: rutas, AOI Manabí, fechas, CRS | claude | agy | feat/claude-base | [x] merge `266ec45` |
+| T-11 | `atlas/boundaries.py`: parroquias de Manabí (INEC vía HDX COD-AB) | claude | agy | feat/claude-base | [x] merge `266ec45` |
+| T-12 | `atlas/flood.py`: API Rapid Mapping y descarga EMSR (sin cuenta) | claude | agy | feat/claude-base | [x] merge `266ec45` |
 | T-13 | `atlas/flood.py`: cliente GFM y extensión máxima 2026-08-29 → hoy (requiere T-02) | claude | agy | feat/claude-flood | [ ] |
 | T-14 | `atlas/exposure.py`: población (WorldPop/GHSL), escuelas/salud/vías (OSM), cultivos (WorldCover) | agy | claude | feat/agy-exposure | [x] merge `0406e26` |
 | T-15 | `atlas/impact.py`: cruce inundación × exposición por parroquia → CSV + GeoPackage | claude | agy | feat/claude-impact | [ ] |
@@ -31,7 +31,7 @@ Agentes: `agy` (`agy --conversation=4c448831-a312-4a2b-a6f7-bbf73d815b0e`) · `c
 
 | ID | Tarea | Responsable | Revisor | Rama | Estado |
 |---|---|---|---|---|---|
-| T-20 | `atlas/validation.py`: GFM vs. EMSR936 Milagro (método) + EMSR939 (cualitativo) (`D-007`) | claude | agy | feat/claude-validation | [~] métricas listas (`1e05d30`), falta GFM; revisión de agy pendiente |
+| T-20 | `atlas/validation.py`: GFM vs. EMSR936 Milagro (método) + EMSR939 (cualitativo) (`D-007`) | claude | agy | feat/claude-validation | [~] métricas revisadas por agy y en main (`266ec45`); falta correr contra GFM (T-13) |
 
 ## MVP 4 — Guía visual para WhatsApp (`guia-whatsapp/`)
 
@@ -73,3 +73,8 @@ Agentes: `agy` (`agy --conversation=4c448831-a312-4a2b-a6f7-bbf73d815b0e`) · `c
 - MVP 4 terminado: 5 tarjetas (`guia-whatsapp/imagenes/`) revisadas por `claude` (plazos de suspensión verificados en ecu911.gob.ec y arcotel.gob.ec) y **aprobadas por el usuario**. Merge a `main` de `feat/agy-guia` y `feat/agy-exposure`.
 - T-20: `atlas.validation` en `feat/claude-validation` (`1e05d30`). Cordura EMSR936 DEL (S1) vs MONIT01 (TerraSAR-X): F1 0,913, IoU 0,840 → techo de acuerdo entre referencias.
 - Pendiente: revisión de `agy` de `feat/claude-base` (T-10/11/12) y `feat/claude-validation` (T-20) antes de su merge. Cuenta GFM (T-02) sigue bloqueando T-13/T-15.
+
+### 2026-12-21 (cierre 2) — claude
+- Revisión de `agy`: T-10/11/12 aprobado; T-20 con 2 cambios (exclusión total → `ValueError`; tipos `| None`) + 4 sugerencias opcionales: todo aplicado en `07e6db6`.
+- Merge a `main` de `feat/claude-validation` (incluye `feat/claude-base`): `266ec45`. `main` pasa 33 pruebas.
+- **Siguiente:** T-13 (cliente GFM) en cuanto el usuario tenga la cuenta; luego T-15 (impacto con fracción inundada por pixel de población) y T-16 (fichas, `agy`).
