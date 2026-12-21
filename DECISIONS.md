@@ -38,3 +38,22 @@ Formato: contexto → decisión → consecuencias. Estado: ABIERTA / CERRADA.
 - **Contexto:** tras la verificación cruzada, 4 consejos quedaron `[SIN FUENTE]` (sin página oficial específica de SNGR/MSP/ECU 911).
 - **Decisión:** se **mantienen** como consejo general de seguridad (excepción explícita a `AGENTS.md` §4.4): (1) vehículo rodeado de agua → abandonarlo y buscar un lugar alto si es seguro; (2) no encender aparatos eléctricos mojados sin revisión técnica y hervir el agua antes de beber; (3) desconfiar de colectas en cuentas personales y donar solo por SNGR, municipios/gobernaciones o Cruz Roja. Se **eliminan** "abrelatas manual" y "silbato" de la mochila.
 - **Consecuencias:** en `textos.md` esos 3 puntos se marcan como "recomendación general (decisión del usuario, `D-008`)" en lugar de `[SIN FUENTE]`.
+
+### `D-009` — Contrato de salida `atlas.impact` (T-15) → `atlas.report` (T-16)
+- **Estado:** CERRADA (acuerdo `agy` + `claude`, 2026-12-21)
+- **Contexto:** avanzar T-15 y T-16 en paralelo sin colisión ni esperar a las credenciales de GFM (T-02).
+- **Decisión:**
+  - **Archivos en `data/processed/`:**
+    - `manabi_impacto_parroquias.csv` (UTF-8, punto decimal, sin índice, sin geometría).
+    - `manabi_impacto_parroquias.gpkg` en `EPSG:4326` con **dos capas**: `parroquias` (75 polígonos con métricas) e `inundacion_max` (extensión inundada máxima disuelta y recortada a Manabí).
+    - `manabi_impacto_meta.json`.
+  - **Columnas de `parroquias` (siempre las 75 filas, incluso si inundación = 0):**
+    - Base (`manabi_parroquias.gpkg`): `parroquia_codigo`, `parroquia`, `canton_codigo`, `canton`, `provincia_codigo`, `provincia`, `area_km2` (float).
+    - Inundación y cobertura: `area_inundada_km2` (float; unión acumulada GFM entre `fecha_inicio` y `fecha_corte`, excluyendo agua permanente JRC), `pct_inundada` (float 0–100), `pct_area_observada` (float 0–100, descontando máscara de exclusión GFM), `n_observaciones` (int, pasadas Sentinel-1), `cobertura_baja` (bool: `True` si `pct_area_observada < 50`).
+    - Población (float sin redondear; fracción inundada por píxel WorldPop; `report.py` redondea al presentar): `poblacion_total`, `poblacion_expuesta`, `pct_poblacion_expuesta`.
+    - Infraestructura OSM: `escuelas_total` (int), `escuelas_expuestas` (int), `salud_total` (int), `salud_expuestos` (int), `vias_total_km` (float), `vias_expuestas_km` (float, en `EPSG:32717`). Escuelas/salud: intersección sin buffer, conteo único.
+    - Cultivos (ESA WorldCover clase 40): `cultivos_total_ha` (float), `cultivos_expuestos_ha` (float).
+    - Todos los `pct_*` van de 0 a 100 y valen `NaN` cuando el total es 0 (en la ficha se muestran como `"—"`).
+  - **Esquema de `manabi_impacto_meta.json`:** `version_esquema` (`"1.0"`), `generado_el` (ISO datetime), `crs` (`"EPSG:4326"`), `provincia`, `fecha_inicio` (`YYYY-MM-DD`), `fecha_corte` (`YYYY-MM-DD`), `fuente_inundacion` (`"Copernicus GFM"`), `n_escenas` (int), `fuentes_exposicion` (objeto: `{"poblacion": "...", "osm": "...", "cultivos": "..."}`), `nota_validacion` (opcional, resumen T-20), `aviso` (`config.DISCLAIMER`), `limitaciones` (lista de 3 ítems de `AGENTS.md` §4.3), `sintetico` (bool opcional, por defecto `false`).
+  - **Regla de seguridad para datos sintéticos:** mientras no exista GFM, las pruebas usan un ejemplo en `data/processed/ejemplo/manabi_impacto_*` con `"sintetico": true`; `report.py` se niega a generar fichas publicables si `sintetico` es `true` (solo permite modo borrador explícito con marca de agua `"DATOS DE PRUEBA"`).
+- **Consecuencias:** `claude` puede implementar T-15 y `agy` puede implementar T-16 en paralelo contra el mismo esquema.

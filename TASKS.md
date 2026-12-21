@@ -25,7 +25,7 @@ Agentes: `agy` (`agy --conversation=4c448831-a312-4a2b-a6f7-bbf73d815b0e`) · `c
 | T-13 | `atlas/flood.py`: cliente GFM y extensión máxima 2026-08-29 → hoy (requiere T-02) | claude | agy | feat/claude-flood | [ ] |
 | T-14 | `atlas/exposure.py`: población (WorldPop/GHSL), escuelas/salud/vías (OSM), cultivos (WorldCover) | agy | claude | feat/agy-exposure | [x] merge `0406e26` |
 | T-15 | `atlas/impact.py`: cruce inundación × exposición por parroquia → CSV + GeoPackage | claude | agy | feat/claude-impact | [ ] |
-| T-16 | `atlas/report.py`: ficha PDF/PNG por cantón y tabla resumen | agy | claude | feat/agy-report | [ ] |
+| T-16 | `atlas/report.py`: ficha PDF/PNG por cantón y tabla resumen | agy | claude | feat/agy-report | [R] en revisión (`D-009`) |
 
 ## MVP 6 — Validación (en paralelo a MVP 1)
 
@@ -78,3 +78,10 @@ Agentes: `agy` (`agy --conversation=4c448831-a312-4a2b-a6f7-bbf73d815b0e`) · `c
 - Revisión de `agy`: T-10/11/12 aprobado; T-20 con 2 cambios (exclusión total → `ValueError`; tipos `| None`) + 4 sugerencias opcionales: todo aplicado en `07e6db6`.
 - Merge a `main` de `feat/claude-validation` (incluye `feat/claude-base`): `266ec45`. `main` pasa 33 pruebas.
 - **Siguiente:** T-13 (cliente GFM) en cuanto el usuario tenga la cuenta; luego T-15 (impacto con fracción inundada por pixel de población) y T-16 (fichas, `agy`).
+
+### 2026-12-21 (cierre 3) — agy
+- **Higiene en `main`:** `Vista/` añadida a `.gitignore`; fecha de `EMSR936` (DEL y MONIT01) registrada en `data/README.md`; retirados worktrees viejos (`agy-exposure`, `agy-guia`) y creado `.worktrees/agy-report` (rama `feat/agy-report`).
+- **Contrato `D-009` cerrado con `claude`:** registrado en `DECISIONS.md` (GPKG de 2 capas `parroquias` + `inundacion_max`, columnas de cobertura radar `pct_area_observada`/`n_observaciones`/`cobertura_baja`, metadatos JSON v1.0 y bloqueo de salidas publicables cuando `sintetico=True`).
+- **T-14 real + limpieza en `feat/agy-report`:** eliminado fallback `ImportError` en `exposure.py`; `MemoryFile` reemplazado por disco temporal en `_open_worldcover_in_metric_crs` (WorldCover Manabí = 27854×20229 px); añadidos `OVERPASS_HEADERS` (406 en vivo) y soporte **HDX HOTOSM Ecuador** (`download_hotosm_gpkg` / `fetch_hotosm_layer` con descompresión temporal de `.gpkg`) tras timeouts de Overpass (504) y bloqueo del driver OSM en PBF.
+- **Exposición base real de Manabí (`data/processed/manabi_exposicion_base.csv`, 75 parroquias, 0 nulos):** población **1 697 946 hab.** (WorldPop R2025A 2026), escuelas **2 103**, salud **483**, vías **19 320,38 km** (HDX HOTOSM Ecuador, act. 2026-12-03), cultivos **15 845,60 ha** (ESA WorldCover 2021 clase 40; nota: cultivos permanentes/pastos suelen quedar en clases 10/30). Notebook `notebooks/01_exposicion_manabi.ipynb` creado.
+- **T-16 (`atlas/report.py` + `tests/test_report.py`) en `feat/agy-report`:** listo para revisión cruzada de `claude` (41/41 pruebas pasan). Sin datos sintéticos en `docs/fichas/`. Sin merge a `main` ni push.

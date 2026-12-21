@@ -29,3 +29,6 @@ desktop.ini
 
 # Worktrees de los asistentes
 .worktrees/
+
+# Contenedor temporal de archivos para revisión
+Vista/
