@@ -12,7 +12,7 @@ Agentes: `agy` (`agy --conversation=4c448831-a312-4a2b-a6f7-bbf73d815b0e`) · `c
 |---|---|---|---|---|---|
 | T-00 | Estructura del repo y archivos de coordinación | claude | agy | main | [x] |
 | T-01 | Crear repo privado `atlas-inundaciones-elnino-ec` en GitHub y primer push | usuario + claude | — | main | [x] |
-| T-02 | Registro en Copernicus GFM; credenciales en `.env` | usuario | — | — | [ ] |
+| T-02 | Registro en Copernicus GFM; credenciales en `.env` | usuario | — | — | [~] cuenta GFM activada (2026-12-21); falta completar credenciales en `.env` |
 | T-03 | Pedir al tutor/coautores el respaldo para el oficio (`D-006`) | usuario | — | — | [ ] |
 
 ## MVP 1 — Ficha de impacto por parroquia, Manabí (`D-002`)
@@ -24,8 +24,8 @@ Agentes: `agy` (`agy --conversation=4c448831-a312-4a2b-a6f7-bbf73d815b0e`) · `c
 | T-12 | `atlas/flood.py`: API Rapid Mapping y descarga EMSR (sin cuenta) | claude | agy | feat/claude-base | [x] merge `266ec45` |
 | T-13 | `atlas/flood.py`: cliente GFM y extensión máxima 2026-08-29 → hoy (requiere T-02) | claude | agy | feat/claude-flood | [ ] |
 | T-14 | `atlas/exposure.py`: población (WorldPop/GHSL), escuelas/salud/vías (OSM), cultivos (WorldCover) | agy | claude | feat/agy-exposure | [x] merge `0406e26` |
-| T-15 | `atlas/impact.py`: cruce inundación × exposición por parroquia → CSV + GeoPackage | claude | agy | feat/claude-impact | [ ] |
-| T-16 | `atlas/report.py`: ficha PDF/PNG por cantón y tabla resumen | agy | claude | feat/agy-report | [R] en revisión (`D-009`) |
+| T-15 | `atlas/impact.py`: cruce inundación × exposición por parroquia → CSV + GeoPackage | claude | agy | feat/claude-impact | [~] escritor `D-009` y ejemplo sintético en main (`6bf0444`), revisado por agy; falta cálculo real |
+| T-16 | `atlas/report.py`: ficha PDF/PNG por cantón y tabla resumen | agy | claude | feat/agy-report | [x] merge `2752f1c` |
 
 ## MVP 6 — Validación (en paralelo a MVP 1)
 
@@ -85,3 +85,9 @@ Agentes: `agy` (`agy --conversation=4c448831-a312-4a2b-a6f7-bbf73d815b0e`) · `c
 - **T-14 real + limpieza en `feat/agy-report`:** eliminado fallback `ImportError` en `exposure.py`; `MemoryFile` reemplazado por disco temporal en `_open_worldcover_in_metric_crs` (WorldCover Manabí = 27854×20229 px); añadidos `OVERPASS_HEADERS` (406 en vivo) y soporte **HDX HOTOSM Ecuador** (`download_hotosm_gpkg` / `fetch_hotosm_layer` con descompresión temporal de `.gpkg`) tras timeouts de Overpass (504) y bloqueo del driver OSM en PBF.
 - **Exposición base real de Manabí (`data/processed/manabi_exposicion_base.csv`, 75 parroquias, 0 nulos):** población **1 697 946 hab.** (WorldPop R2025A 2026), escuelas **2 103**, salud **483**, vías **19 320,38 km** (HDX HOTOSM Ecuador, act. 2026-12-03), cultivos **15 845,60 ha** (ESA WorldCover 2021 clase 40; nota: cultivos permanentes/pastos suelen quedar en clases 10/30). Notebook `notebooks/01_exposicion_manabi.ipynb` creado.
 - **T-16 (`atlas/report.py` + `tests/test_report.py`) en `feat/agy-report`:** listo para revisión cruzada de `claude` (41/41 pruebas pasan). Sin datos sintéticos en `docs/fichas/`. Sin merge a `main` ni push.
+
+### 2026-12-21 (cierre 4) — agy
+- **Revisión de `Vista/` (vaciada):** 6 capturas EMSR939 del 20 dic + documentación GloFAS/GFM + confirmación de **cuenta GFM activada** (`2026-12-21 16:41`, `portal.gfm.eodc.eu`). `T-02` pasa a `[~]`: solo falta recuperar credenciales/token y completar `.env`.
+- **Revisión de `feat/claude-impact` (`69c3e9d`):** aprobado (3/3 `test_impact.py` + integración real `data/processed/ejemplo/` → `atlas.report` OK: 75 parroquias, 4 limitaciones, bloqueo sintético verificado). `data/processed/ejemplo/` añadido a `.gitignore`.
+- **Merges a `main` y push autorizado:** `feat/agy-report` (`2752f1c`, T-16 `[x]`) y `feat/claude-impact` (`6bf0444`, T-15 escritor `D-009`). 44/44 pruebas en verde en `main`. Retirado `.worktrees/agy-report`.
+- **En paralelo:** creada `feat/agy-docs` (`.worktrees/agy-docs`) con sitio web estático del atlas (`docs/index.html`, `styles.css`, `app.js`) conectado a `D-009`, y borrador del oficio `D-006` en `scratch/`.
