@@ -15,8 +15,8 @@ ante la intensificación esperada en febrero–marzo de 2027.
 | 1 | Ficha de impacto por parroquia, piloto Manabí (29 ago 2026 → hoy) | 🔜 en preparación |
 | 2 | Mapa de recurrencia (pasadas inundadas / pasadas observadas) | pendiente |
 | 3 | Boletín semanal automático (GitHub Actions) | pendiente |
-| 6 | Nota técnica: validación GFM vs. EMSR939 vs. UN-SPIDER | pendiente |
-| 4 | Guía visual para WhatsApp (`guia-whatsapp/`) | pendiente |
+| 4 | Guía visual para WhatsApp (`guia-whatsapp/`) | 🔜 textos en revisión |
+| 6 | Nota técnica: validación GFM vs. EMSR936 (Milagro) + EMSR939 cualitativo (`D-007`) | pendiente |
 
 ## Datos y fuentes
 
@@ -25,7 +25,7 @@ ante la intensificación esperada en febrero–marzo de 2027.
 | Extensión de inundación (Sentinel-1) | [Copernicus GFM](https://global-flood.emergency.copernicus.eu/technical-information/glofas-gfm) | API, registro gratuito |
 | Referencia para validar | Copernicus EMS Rapid Mapping (EMSR939, EMSR936) | descarga por activación |
 | Agua permanente, cobertura del suelo | JRC Global Surface Water, ESA WorldCover | Planetary Computer (STAC) |
-| Población | WorldPop / GHSL | descarga / API |
+| Población | WorldPop R2025A 2026 (100 m, constrained); GHSL como respaldo | descarga |
 | Escuelas, salud, vías | OpenStreetMap (Geofabrik / Overpass) | sin registro |
 | Límites parroquiales | INEC / geoBoundaries | descarga |
 

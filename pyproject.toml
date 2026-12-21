@@ -1,0 +1,13 @@
+[project]
+name = "atlas-inundaciones-elnino-ec"
+version = "0.1.0"
+description = "Atlas de inundaciones El Niño 2026–27 (Ecuador): impacto por parroquia a partir de Copernicus GFM"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
