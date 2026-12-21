@@ -1,9 +1,9 @@
 # Textos — Guía visual para WhatsApp (MVP 4)
 
-- **Estado:** Revisión 2 (T-30) — correcciones de revisión cruzada aplicadas; pendiente visto bueno final de `claude` y decisión del usuario sobre ítems `[SIN FUENTE]` antes de diseñar las imágenes (T-31).
+- **Estado:** Aprobado con `D-008` (T-30) — listo para diseño visual (T-31).
 - **Formato objetivo:** 5 imágenes verticales (`1080×1920 px`) optimizadas para lectura móvil en grupos barriales de la Costa ecuatoriana (El Niño 2026–27).
 - **Fecha de actualización:** 2026-12-21.
-- **Regla de contenido (`AGENTS.md` §4):** solo recomendaciones de fuentes oficiales verificadas (**SNGR**, **MSP**, **ECU 911**, **ARCOTEL**, **MINTEL**), sin cifras coyunturales sin verificar, sin teléfonos privados ni cuentas bancarias personales. Cada imagen cita explícitamente sus fuentes en el pie. Todo punto sin respaldo directo en una página oficial inspeccionada queda marcado como **`[SIN FUENTE]`** en la sección de trazabilidad.
+- **Regla de contenido (`AGENTS.md` §4 y `D-008`):** recomendaciones de fuentes oficiales verificadas (**SNGR**, **MSP**, **ECU 911**, **ARCOTEL**, **MINTEL**), más 3 recomendaciones generales de seguridad aprobadas explícitamente por el usuario (`D-008`), sin cifras coyunturales sin verificar, sin teléfonos privados ni cuentas bancarias personales. Cada imagen cita explícitamente sus fuentes en el pie.
 
 ---
 
@@ -33,7 +33,7 @@
   1. **Evacúa a tiempo:** ante disposición oficial o peligro inminente, lleva tu mochila de emergencia y dirígete por las rutas establecidas hacia una zona segura o albergue (`alertasecuador.gob.ec/el_nino`).
   2. **Corta servicios solo si es seguro:** desconecta la energía eléctrica y cierra las llaves de gas y agua **únicamente cuando pueda hacerse sin ponerse en riesgo**.
   3. **NO cruces zonas inundadas:** no cruces ríos, quebradas, puentes afectados, calles inundadas ni zonas con corrientes de agua, a pie ni en vehículo.
-  4. **Si el agua rodea tu vehículo:** abandónalo y busca un lugar alto si es seguro hacerlo. *(Ver nota `[SIN FUENTE]` abajo.)*
+  4. **Si el agua rodea tu vehículo:** abandónalo y busca un lugar alto si es seguro hacerlo.
   5. **Aléjate del peligro:** mantente lejos de laderas inestables, muros, postes, cables eléctricos y árboles con riesgo de caída.
 - **Destacado / Recordatorio:** *"En caso de emergencia, llama gratis al **9-1-1** (24/7)."*
 - **Pie obligatorio (fuentes):** Fuentes oficiales: Secretaría Nacional de Gestión de Riesgos (SNGR — `alertasecuador.gob.ec/el_nino/recomendaciones`) y ECU 911 (`ecu911.gob.ec`).
@@ -49,8 +49,8 @@
 - **Subtítulo:** Regresa con cuidado y cuida la salud de tu familia
 - **Puntos clave (en tarjeta):**
   1. **Vuelve solo con autorización oficial:** no regreses a una zona evacuada hasta que las autoridades confirmen que es seguro hacerlo.
-  2. **Revisa riesgos antes de entrar:** observa si hay grietas o hundimientos. No enciendas la luz ni aparatos eléctricos mojados sin revisión técnica. *(Ver nota `[SIN FUENTE]` sobre electrodomésticos mojados.)*
-  3. **Cuida el agua y los alimentos:** no consumas agua ni alimentos que hayan estado en contacto con aguas de inundación. Consume agua segura (embotellada o hervida). *(Ver nota `[SIN FUENTE]` sobre "hervida".)*
+  2. **Revisa riesgos antes de entrar:** observa si hay grietas o hundimientos. No enciendas la luz ni aparatos eléctricos mojados sin revisión técnica.
+  3. **Cuida el agua y los alimentos:** no consumas agua ni alimentos que hayan estado en contacto con aguas de inundación. Consume agua segura (embotellada o hervida).
   4. **Previene la leptospirosis:** usa **botas de caucho** si debes transitar o limpiar en zonas inundadas y evita contacto directo con agua o tierra contaminada con orina o heces de animales. Reporta animales enfermos o muertos.
   5. **Previene el dengue y cuida tu salud:** elimina o lava periódicamente recipientes con agua estancada (bota tarrinas y llantas). Si tienes fiebre o malestar, **no te automediques** y acude al centro de salud más cercano.
 - **Destacado / Recordatorio:** *"Protege a tu familia: no camines descalzo en agua estancada y no te automediques ante fiebre."*
@@ -66,9 +66,9 @@
 - **Título:** Mochila de emergencia
 - **Subtítulo:** Lista las 24 h y de fácil acceso (para al menos 3 días)
 - **Puntos clave (en tarjeta):**
-  1. **Agua y alimentos:** agua potable embotellada para **al menos 3 días** y alimentos no perecibles (enlatados, granos secos) con abrelatas manual. *(Sin cifra de litros; ver nota `[SIN FUENTE]` sobre "abrelatas manual".)*
+  1. **Agua y alimentos:** agua potable embotellada para **al menos 3 días** y alimentos no perecibles (enlatados, granos secos).
   2. **Salud e higiene:** botiquín de primeros auxilios, medicamentos de uso permanente con recetas médicas, elementos de apoyo para personas con discapacidad y artículos de higiene personal.
-  3. **Luz y comunicación:** linterna, radio portátil, baterías de repuesto y silbato. *(Ver nota `[SIN FUENTE]` sobre "silbato".)*
+  3. **Luz y comunicación:** linterna, radio portátil y baterías de repuesto.
   4. **Documentos y ropa:** documentos importantes en funda impermeable (con copia digital) y muda de ropa.
   5. **Mascotas:** alimentos, agua, medicamentos y elementos de identificación.
 - **Destacado / Recordatorio:** *"Prepara la mochila según las necesidades de cada integrante de tu familia."*
@@ -84,8 +84,8 @@
 - **Título:** Evita estafas y usa bien el 9-1-1
 - **Subtítulo:** Tu ayuda y tu llamada deben llegar a quienes las necesitan
 - **Puntos clave (en tarjeta):**
-  1. **Desconfía de fraudes digitales:** verifica siempre la identidad del remitente, desconfía de mensajes urgentes o enlaces sospechosos y no compartas datos personales o bancarios por canales no oficiales. *(Ver nota `[SIN FUENTE]` sobre colectas en cuentas personales.)*
-  2. **Dona solo por canales oficiales:** confirma puntos de acopio y campañas de ayuda únicamente en **SNGR, municipios/gobernaciones o Cruz Roja Ecuatoriana**. *(Ver nota `[SIN FUENTE]` abajo.)*
+  1. **Desconfía de fraudes digitales y colectas no verificadas:** verifica siempre la identidad del remitente, desconfía de mensajes urgentes, enlaces sospechosos o pedidos de transferencia a cuentas personales, y no compartas datos personales o bancarios por canales no oficiales.
+  2. **Dona solo por canales oficiales:** confirma puntos de acopio y campañas de ayuda únicamente en **SNGR, municipios/gobernaciones o Cruz Roja Ecuatoriana**.
   3. **No difundas rumores:** no reenvíes audios, imágenes ni alertas cuya procedencia no haya sido verificada; confirma en `alertasecuador.gob.ec`, `gestionderiesgos.gob.ec` o `ecu911.gob.ec`.
   4. **Usa los canales reales de emergencia:** llama gratis al **9-1-1** (24/7) o reporta con ubicación GPS desde la **app oficial ECU 911** (mantén presionado el botón **911** por 3 segundos).
   5. **Cuida la línea 9-1-1:** el ECU 911 y ARCOTEL pueden suspender las líneas que hagan llamadas falsas (30 días por afectación leve, 180 días + bloqueo del equipo por afectación grave y hasta suspensión definitiva).
@@ -124,32 +124,31 @@
 | **Imagen 2 (Durante)** | 1. Evacuar de inmediato con mochila hacia zona segura/albergue | `https://alertasecuador.gob.ec/el_nino/recomendaciones/` y `https://alertasecuador.gob.ec/el_nino/` |
 | | 2. Cortar energía eléctrica, gas y agua solo si no implica riesgo | `https://alertasecuador.gob.ec/el_nino/recomendaciones/` |
 | | 3. No cruzar ríos, quebradas, puentes afectados ni calles inundadas | `https://alertasecuador.gob.ec/el_nino/recomendaciones/` |
-| | 4. Si el agua rodea tu vehículo, abandónalo y busca un lugar alto si es seguro | **`[SIN FUENTE]`** (no verificado textualmente en el HTML inspeccionado de SNGR; decisión del usuario) |
+| | 4. Si el agua rodea tu vehículo, abandónalo y busca un lugar alto si es seguro | Recomendación general (decisión del usuario, `D-008`) |
 | | 5. Alejarse de laderas inestables, muros, postes, cables y árboles; llamar al 9-1-1 | `https://alertasecuador.gob.ec/el_nino/recomendaciones/` |
 | **Imagen 3 (Después)** | 1. No regresar hasta confirmación oficial de seguridad | `https://alertasecuador.gob.ec/el_nino/recomendaciones/` |
 | | 2a. Observar grietas o hundimientos antes de entrar | `https://alertasecuador.gob.ec/el_nino/recomendaciones/` |
-| | 2b. No encender luz ni aparatos eléctricos mojados sin revisión técnica | **`[SIN FUENTE]`** (no verificado en las páginas HTML inspeccionadas de SNGR) |
+| | 2b. No encender luz ni aparatos eléctricos mojados sin revisión técnica | Recomendación general (decisión del usuario, `D-008`) |
 | | 3a. No consumir agua ni alimentos en contacto con aguas de inundación | `https://alertasecuador.gob.ec/el_nino/recomendaciones/` |
-| | 3b. Hervir agua antes de beber | **`[SIN FUENTE]`** (no aparece literal en las páginas HTML inspeccionadas de MSP/SNGR) |
+| | 3b. Hervir agua antes de beber | Recomendación general (decisión del usuario, `D-008`) |
 | | 4. Leptospirosis: botas de caucho, evitar agua/tierra contaminada, reportar animales enfermos/muertos | `https://www.salud.gob.ec/como-prevenir-enfermedades-en-la-estacion-invernal/` |
 | | 5. Dengue: eliminar/lavar recipientes con agua, botar tarrinas y llantas; no automedicarse y acudir al centro de salud | `https://www.salud.gob.ec/como-prevenir-enfermedades-en-la-estacion-invernal/` |
-| **Imagen 4 (Mochila)** | 1a. Agua potable embotellada para al menos 3 días (sin cifra de litros) y alimentos no perecibles | `https://alertasecuador.gob.ec/el_nino/recomendaciones/` |
-| | 1b. Abrelatas manual | **`[SIN FUENTE]`** (no confirmado en texto HTML de SNGR; validar con el afiche PDF antes de T-31) |
+| **Imagen 4 (Mochila)** | 1. Agua potable embotellada para al menos 3 días (sin cifra de litros) y alimentos no perecibles | `https://alertasecuador.gob.ec/el_nino/recomendaciones/` |
 | | 2. Botiquín, medicinas permanentes con receta, apoyo discapacidad e higiene personal | `https://alertasecuador.gob.ec/el_nino/recomendaciones/` |
-| | 3a. Linterna, radio portátil y baterías de repuesto | `https://alertasecuador.gob.ec/el_nino/recomendaciones/` |
-| | 3b. Silbato | **`[SIN FUENTE]`** (no confirmado en texto HTML de SNGR; validar con el afiche PDF antes de T-31) |
+| | 3. Linterna, radio portátil y baterías de repuesto | `https://alertasecuador.gob.ec/el_nino/recomendaciones/` |
 | | 4. Documentos en funda impermeable (+ copia digital) y ropa | `https://alertasecuador.gob.ec/el_nino/recomendaciones/` |
 | | 5. Mascotas: alimento, agua, medicamentos e identificación | `https://alertasecuador.gob.ec/el_nino/recomendaciones/` |
 | **Imagen 5 (Estafas + 911)** | 1a. Phishing/fraudes: verificar remitente, desconfiar de mensajes urgentes/enlaces y no compartir datos bancarios | `https://www.telecomunicaciones.gob.ec/gobierno-del-ecuador-previene-a-la-ciudadania-sobre-phishing/` |
-| | 1b. Colectas en cuentas personales durante emergencias | **`[SIN FUENTE]`** (sin página `.gob.ec` específica de estafas por donaciones) |
-| | 2. Donar solo en SNGR, municipios/gobernaciones o Cruz Roja Ecuatoriana | **`[SIN FUENTE]`** (no hay URL `.gob.ec` única que liste las tres entidades como regla general) |
+| | 1b. Colectas en cuentas personales durante emergencias | Recomendación general (decisión del usuario, `D-008`) |
+| | 2. Donar solo en SNGR, municipios/gobernaciones o Cruz Roja Ecuatoriana | Recomendación general (decisión del usuario, `D-008`) |
 | | 3. No difundir rumores, audios, imágenes o mensajes sin verificar | `https://alertasecuador.gob.ec/el_nino/recomendaciones/` |
 | | 4. Línea gratuita 9-1-1 (24/7) y app oficial ECU 911 (botón 911 por 3 s) | `https://www.ecu911.gob.ec/la-app-del-ecu-911-es-un-mecanismo-adicional-para-reportar-emergencias/` (y verificación de `claude` sobre pulsación de 3 s) |
 | | 5. El ECU 911 y ARCOTEL pueden suspender líneas por llamadas falsas (30 d / 180 d + bloqueo IMEI / definitiva) | `https://www.ecu911.gob.ec/lineas-suspendidas/` y `https://www.arcotel.gob.ec/llamadas-falsas-al-911-son-reportadas-a-arcotel-para-suspension-de-lineas-telefonicas/` |
 
-### Resumen de ítems `[SIN FUENTE]` para decisión del usuario antes de T-31
-1. **Imagen 2, punto 4:** *"Si el agua rodea tu vehículo, abandónalo y busca un lugar alto si es seguro hacerlo."*
-2. **Imagen 3, punto 2b:** *"No enciendas la luz ni aparatos eléctricos mojados sin revisión técnica."*
-3. **Imagen 3, punto 3b:** *"Hervir agua antes de beber."*
-4. **Imagen 4, puntos 1b y 3b:** *"Abrelatas manual"* y *"silbato"* (verificar en `https://www.gestionderiesgos.gob.ec/wp-content/uploads/2023/01/AfichePlanFamiliarSGR-TiroRetiro-435x635-12ene23.pdf` o retirar).
-5. **Imagen 5, puntos 1b y 2:** *Advertencia específica de colectas en cuentas personales* y *lista SNGR / municipios-gobernaciones / Cruz Roja Ecuatoriana* para donaciones.
+### Decisiones editoriales aplicadas (`D-008`)
+- **Mantenidos como recomendación general (decisión del usuario, `D-008`):**
+  1. **Imagen 2, punto 4:** si el agua rodea tu vehículo, abandónalo y busca un lugar alto si es seguro hacerlo.
+  2. **Imagen 3, puntos 2b y 3b:** no encender luz ni aparatos eléctricos mojados sin revisión técnica; hervir el agua antes de beber.
+  3. **Imagen 5, puntos 1b y 2:** desconfiar de colectas en cuentas personales y donar solo por SNGR, municipios/gobernaciones o Cruz Roja Ecuatoriana.
+- **Eliminados de la Imagen 4 (tarjeta y texto acompañante):** *"abrelatas manual"* y *"silbato"*.
+- **Pendientes `[SIN FUENTE]`:** ninguno.
