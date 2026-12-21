@@ -46,11 +46,15 @@ OFFICIAL_SOURCE_NOTE = (
     "Secretaría Nacional de Gestión de Riesgos (SNGR)."
 )
 
+CROPLAND_LIMITATION = (
+    "No incluye cultivos permanentes (cacao, plátano) ni pastos (solo WorldCover clase 40)."
+)
+
 DEFAULT_LIMITATIONS: tuple[str, ...] = (
     "El radar Sentinel-1 subestima la inundación en zonas urbanas (agua entre edificios).",
     "Sentinel-1 no pasa a diario: inundaciones breves pueden no quedar registradas.",
     "Este método no detecta deslizamientos ni movimientos en masa.",
-    "No incluye cultivos permanentes (cacao, plátano) ni pastos (solo WorldCover clase 40).",
+    CROPLAND_LIMITATION,
 )
 
 BASE_COLUMNS: tuple[str, ...] = (
@@ -156,7 +160,13 @@ class ReportMetadata:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> ReportMetadata:
         raw_lim = data.get("limitaciones", DEFAULT_LIMITATIONS)
-        lim = tuple(str(item) for item in raw_lim)
+        lim_list = [str(item) for item in raw_lim]
+        if not any(
+            "cultivos permanentes" in item.lower() or "clase 40" in item.lower()
+            for item in lim_list
+        ):
+            lim_list.append(CROPLAND_LIMITATION)
+        lim = tuple(lim_list)
         fuentes = data.get("fuentes_exposicion") or {}
         if not isinstance(fuentes, dict):
             raise ValueError("fuentes_exposicion en metadatos debe ser un objeto JSON.")
@@ -693,8 +703,8 @@ def render_canton_card(
     pct_vals = canton_gdf["pct_inundada"].astype(float).fillna(0.0)
     vmax = max(float(pct_vals.max()), 5.0)
     norm = mcolors.Normalize(vmin=0.0, vmax=vmax)
-    # Escala neutra (grises) para que la capa azul de inundación máxima contraste claramente
-    cmap = plt.get_cmap("Greys")
+    # Escala neutra recortada (sin llegar a negro) para distinguir bordes, etiquetas e inundación azul
+    cmap = mcolors.ListedColormap(plt.get_cmap("Greys")(np.linspace(0.08, 0.70, 256)))
 
     canton_gdf.plot(
         ax=ax_map,

@@ -161,6 +161,15 @@ def test_metadata_validation_and_roundtrip(tmp_path: Path) -> None:
             aviso="Aviso incorrecto",
         )
 
+    # Si un JSON antiguo trae solo las 3 limitaciones base, from_json agrega la de cultivos
+    legacy = meta.to_dict()
+    legacy["limitaciones"] = list(report.DEFAULT_LIMITATIONS[:3])
+    legacy_path = tmp_path / "legacy_meta.json"
+    legacy_path.write_text(json.dumps(legacy, ensure_ascii=False), encoding="utf-8")
+    loaded_legacy = report.ReportMetadata.from_json(legacy_path)
+    assert len(loaded_legacy.limitaciones) == 4
+    assert report.CROPLAND_LIMITATION in loaded_legacy.limitaciones
+
 
 def test_summarize_by_canton_recomputes_weighted_percentages() -> None:
     gdf = _sample_impact_gdf()
