@@ -1,0 +1,999 @@
+"""Generación de tablas resumen y fichas cantonales PDF/PNG (T-16, ``D-009``).
+
+Consume los productos definidos en el contrato ``D-009`` (``atlas.impact``):
+- ``manabi_impacto_parroquias.gpkg`` (capas ``parroquias`` e ``inundacion_max``)
+- ``manabi_impacto_parroquias.csv``
+- ``manabi_impacto_meta.json``
+
+Cumple las reglas de contenido de ``AGENTS.md`` §4:
+- Aviso obligatorio de no oficialidad (``config.DISCLAIMER``).
+- Fecha de datos, metodología y las tres limitaciones conocidas.
+- Bloqueo de salidas publicables cuando ``sintetico=True`` (requiere
+  ``allow_synthetic=True`` y agrega marca de agua ``"DATOS DE PRUEBA"``).
+- Marcación visual de parroquias con cobertura radar baja (``cobertura_baja``).
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import re
+from dataclasses import asdict, dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import geopandas as gpd
+import matplotlib
+matplotlib.use("Agg")  # backend sin pantalla para scripts, CLI y pruebas
+import matplotlib.colors as mcolors
+import matplotlib.patches as mpatches
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+import pyogrio
+from matplotlib.gridspec import GridSpec
+
+from atlas import config
+
+SCHEMA_VERSION = "1.0"
+GPKG_LAYER_PARROQUIAS = "parroquias"
+GPKG_LAYER_FLOOD = "inundacion_max"
+
+OFFICIAL_SOURCE_NOTE = (
+    "Las cifras oficiales de emergencia corresponden a la "
+    "Secretaría Nacional de Gestión de Riesgos (SNGR)."
+)
+
+DEFAULT_LIMITATIONS: tuple[str, ...] = (
+    "El radar Sentinel-1 subestima la inundación en zonas urbanas (agua entre edificios).",
+    "Sentinel-1 no pasa a diario: inundaciones breves pueden no quedar registradas.",
+    "Este método no detecta deslizamientos ni movimientos en masa.",
+)
+
+BASE_COLUMNS: tuple[str, ...] = (
+    "parroquia_codigo",
+    "parroquia",
+    "canton_codigo",
+    "canton",
+    "provincia_codigo",
+    "provincia",
+    "area_km2",
+)
+
+METRIC_COLUMNS: tuple[str, ...] = (
+    "area_inundada_km2",
+    "pct_inundada",
+    "pct_area_observada",
+    "n_observaciones",
+    "cobertura_baja",
+    "poblacion_total",
+    "poblacion_expuesta",
+    "pct_poblacion_expuesta",
+    "escuelas_total",
+    "escuelas_expuestas",
+    "salud_total",
+    "salud_expuestos",
+    "vias_total_km",
+    "vias_expuestas_km",
+    "cultivos_total_ha",
+    "cultivos_expuestos_ha",
+)
+
+REQUIRED_COLUMNS: tuple[str, ...] = BASE_COLUMNS + METRIC_COLUMNS
+
+SUM_COLUMNS: tuple[str, ...] = (
+    "area_km2",
+    "area_inundada_km2",
+    "poblacion_total",
+    "poblacion_expuesta",
+    "escuelas_total",
+    "escuelas_expuestas",
+    "salud_total",
+    "salud_expuestos",
+    "vias_total_km",
+    "vias_expuestas_km",
+    "cultivos_total_ha",
+    "cultivos_expuestos_ha",
+)
+
+NON_NEGATIVE_COLUMNS: tuple[str, ...] = SUM_COLUMNS + (
+    "pct_inundada",
+    "pct_area_observada",
+    "pct_poblacion_expuesta",
+    "n_observaciones",
+)
+
+PERCENT_COLUMNS: tuple[str, ...] = (
+    "pct_inundada",
+    "pct_area_observada",
+    "pct_poblacion_expuesta",
+)
+
+
+@dataclass(frozen=True)
+class ReportMetadata:
+    """Metadatos obligatorios de una corrida de impacto (``D-009``)."""
+
+    provincia: str
+    fecha_inicio: str
+    fecha_corte: str
+    fuente_inundacion: str = "Copernicus GFM"
+    n_escenas: int = 0
+    fuentes_exposicion: dict[str, str] = field(default_factory=dict)
+    nota_validacion: str | None = None
+    aviso: str = config.DISCLAIMER
+    limitaciones: tuple[str, ...] = DEFAULT_LIMITATIONS
+    version_esquema: str = SCHEMA_VERSION
+    generado_el: str = field(
+        default_factory=lambda: datetime.now(timezone.utc).isoformat(timespec="seconds")
+    )
+    crs: str = config.CRS_STORAGE
+    sintetico: bool = False
+    metodologia: str = (
+        "Extensión máxima acumulada de inundación (excluye agua permanente JRC) "
+        "cruzada con población por fracción de píxel (WorldPop), infraestructura OSM "
+        "por intersección sin buffer y cultivos (ESA WorldCover clase 40)."
+    )
+
+    def __post_init__(self) -> None:
+        if self.aviso.strip() != config.DISCLAIMER:
+            raise ValueError(
+                f"El aviso obligatorio debe ser exactamente {config.DISCLAIMER!r}; "
+                f"recibido {self.aviso!r}."
+            )
+        if len(self.limitaciones) < 3:
+            raise ValueError(
+                "Se requieren al menos las 3 limitaciones conocidas de AGENTS.md §4.3."
+            )
+        if not isinstance(self.fuentes_exposicion, dict):
+            raise ValueError("fuentes_exposicion debe ser un diccionario (clave → fuente).")
+        if self.n_escenas < 0:
+            raise ValueError("n_escenas no puede ser negativo.")
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> ReportMetadata:
+        raw_lim = data.get("limitaciones", DEFAULT_LIMITATIONS)
+        lim = tuple(str(item) for item in raw_lim)
+        fuentes = data.get("fuentes_exposicion") or {}
+        if not isinstance(fuentes, dict):
+            raise ValueError("fuentes_exposicion en metadatos debe ser un objeto JSON.")
+        return cls(
+            provincia=str(data["provincia"]),
+            fecha_inicio=str(data["fecha_inicio"]),
+            fecha_corte=str(data["fecha_corte"]),
+            fuente_inundacion=str(data.get("fuente_inundacion", "Copernicus GFM")),
+            n_escenas=int(data.get("n_escenas", 0)),
+            fuentes_exposicion={str(k): str(v) for k, v in fuentes.items()},
+            nota_validacion=(
+                str(data["nota_validacion"]) if data.get("nota_validacion") is not None else None
+            ),
+            aviso=str(data.get("aviso", config.DISCLAIMER)),
+            limitaciones=lim,
+            version_esquema=str(data.get("version_esquema", SCHEMA_VERSION)),
+            generado_el=str(
+                data.get(
+                    "generado_el",
+                    datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                )
+            ),
+            crs=str(data.get("crs", config.CRS_STORAGE)),
+            sintetico=bool(data.get("sintetico", False)),
+            metodologia=str(
+                data.get(
+                    "metodologia",
+                    cls.__dataclass_fields__["metodologia"].default,
+                )
+            ),
+        )
+
+    @classmethod
+    def from_json(cls, path: Path | str) -> ReportMetadata:
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+        return cls.from_dict(raw)
+
+    def to_dict(self) -> dict[str, Any]:
+        payload = asdict(self)
+        payload["limitaciones"] = list(self.limitaciones)
+        return payload
+
+
+def _check_synthetic_guard(metadata: ReportMetadata, *, allow_synthetic: bool) -> None:
+    if metadata.sintetico and not allow_synthetic:
+        raise ValueError(
+            "Los metadatos indican 'sintetico=True'. No se generan productos publicables "
+            "con datos de prueba; usa allow_synthetic=True únicamente para borradores con "
+            "marca de agua 'DATOS DE PRUEBA'."
+        )
+
+
+def _safe_pct(num: float, den: float) -> float:
+    if not math.isfinite(den) or den <= 0.0:
+        return float("nan")
+    return 100.0 * (num / den)
+
+
+def _fmt_int(value: float | int | None) -> str:
+    if value is None or (isinstance(value, float) and not math.isfinite(value)):
+        return "—"
+    return f"{int(round(float(value))):,}".replace(",", " ")
+
+
+def _fmt_num(value: float | int | None, decimals: int = 1) -> str:
+    if value is None or (isinstance(value, float) and not math.isfinite(value)):
+        return "—"
+    s = f"{float(value):,.{decimals}f}"
+    return s.replace(",", " ").replace(".", ",")
+
+
+def _fmt_pct(value: float | int | None, decimals: int = 1) -> str:
+    if value is None or (isinstance(value, float) and not math.isfinite(value)):
+        return "—"
+    return f"{_fmt_num(value, decimals=decimals)} %"
+
+
+def validate_impact_table(df: pd.DataFrame) -> None:
+    """Valida columnas requeridas y rangos básicos del esquema ``D-009``."""
+    missing = [col for col in REQUIRED_COLUMNS if col not in df.columns]
+    if missing:
+        raise ValueError(
+            "Faltan columnas requeridas por el contrato D-009: " + ", ".join(missing)
+        )
+    if df.empty:
+        raise ValueError("La tabla de impacto está vacía.")
+
+    for col in NON_NEGATIVE_COLUMNS:
+        series = pd.to_numeric(df[col], errors="coerce")
+        invalid_neg = series.dropna() < 0
+        if invalid_neg.any():
+            raise ValueError(f"La columna '{col}' contiene valores negativos inválidos.")
+
+    for col in PERCENT_COLUMNS:
+        series = pd.to_numeric(df[col], errors="coerce").dropna()
+        if (series > 100.0 + 1e-6).any():
+            raise ValueError(f"La columna '{col}' contiene porcentajes mayores a 100.")
+
+
+def load_impact_package(
+    processed_dir: Path | str,
+    prefix: str = "manabi_impacto",
+) -> tuple[gpd.GeoDataFrame, gpd.GeoDataFrame | None, ReportMetadata]:
+    """Carga ``parroquias``, ``inundacion_max`` (si existe) y metadatos JSON (``D-009``)."""
+    base = Path(processed_dir)
+    gpkg_path = base / f"{prefix}_parroquias.gpkg"
+    meta_path = base / f"{prefix}_meta.json"
+    if not gpkg_path.exists():
+        raise FileNotFoundError(gpkg_path)
+    if not meta_path.exists():
+        raise FileNotFoundError(meta_path)
+
+    layers = {name for name, _ in pyogrio.list_layers(gpkg_path)}
+    if GPKG_LAYER_PARROQUIAS not in layers:
+        raise ValueError(
+            f"{gpkg_path.name} no contiene la capa '{GPKG_LAYER_PARROQUIAS}'."
+        )
+    parroquias = gpd.read_file(gpkg_path, layer=GPKG_LAYER_PARROQUIAS).to_crs(
+        config.CRS_STORAGE
+    )
+    validate_impact_table(parroquias)
+
+    flood_gdf: gpd.GeoDataFrame | None = None
+    if GPKG_LAYER_FLOOD in layers:
+        raw_flood = gpd.read_file(gpkg_path, layer=GPKG_LAYER_FLOOD)
+        if not raw_flood.empty:
+            flood_gdf = raw_flood.to_crs(config.CRS_STORAGE)
+
+    metadata = ReportMetadata.from_json(meta_path)
+    return parroquias, flood_gdf, metadata
+
+
+def summarize_by_canton(impact_df: pd.DataFrame) -> pd.DataFrame:
+    """Agrega métricas por cantón recalculando porcentajes sobre totales cantonales."""
+    validate_impact_table(impact_df)
+    df = impact_df.copy()
+    df["cobertura_baja"] = df["cobertura_baja"].astype(bool)
+    df["_obs_area_km2"] = df["area_km2"].astype(float) * (
+        df["pct_area_observada"].astype(float).fillna(0.0) / 100.0
+    )
+
+    agg_dict: dict[str, Any] = {col: (col, "sum") for col in SUM_COLUMNS}
+    agg_dict.update(
+        {
+            "n_parroquias": ("parroquia_codigo", "nunique"),
+            "n_parroquias_cobertura_baja": ("cobertura_baja", "sum"),
+            "_obs_area_km2": ("_obs_area_km2", "sum"),
+            "n_observaciones_prom": ("n_observaciones", "mean"),
+        }
+    )
+
+    grouped = (
+        df.groupby(["canton_codigo", "canton", "provincia_codigo", "provincia"], as_index=False)
+        .agg(**agg_dict)
+    )
+
+    grouped["pct_inundada"] = [
+        _safe_pct(a, t) for a, t in zip(grouped["area_inundada_km2"], grouped["area_km2"])
+    ]
+    grouped["pct_poblacion_expuesta"] = [
+        _safe_pct(p, t) for p, t in zip(grouped["poblacion_expuesta"], grouped["poblacion_total"])
+    ]
+    grouped["pct_area_observada"] = [
+        _safe_pct(o, t) for o, t in zip(grouped["_obs_area_km2"], grouped["area_km2"])
+    ]
+    grouped["cobertura_baja"] = grouped["pct_area_observada"] < 50.0
+    grouped = grouped.drop(columns=["_obs_area_km2"])
+
+    for col in ("escuelas_total", "escuelas_expuestas", "salud_total", "salud_expuestos"):
+        grouped[col] = grouped[col].round().astype(int)
+
+    ordered_cols = [
+        "canton_codigo",
+        "canton",
+        "provincia_codigo",
+        "provincia",
+        "n_parroquias",
+        "n_parroquias_cobertura_baja",
+        "area_km2",
+        "area_inundada_km2",
+        "pct_inundada",
+        "pct_area_observada",
+        "n_observaciones_prom",
+        "cobertura_baja",
+        "poblacion_total",
+        "poblacion_expuesta",
+        "pct_poblacion_expuesta",
+        "escuelas_total",
+        "escuelas_expuestas",
+        "salud_total",
+        "salud_expuestos",
+        "vias_total_km",
+        "vias_expuestas_km",
+        "cultivos_total_ha",
+        "cultivos_expuestos_ha",
+    ]
+    return (
+        grouped[ordered_cols]
+        .sort_values(["poblacion_expuesta", "area_inundada_km2", "canton"], ascending=[False, False, True])
+        .reset_index(drop=True)
+    )
+
+
+def _format_sources_line(metadata: ReportMetadata) -> str:
+    parts = [f"Inundación: {metadata.fuente_inundacion}"]
+    if metadata.n_escenas > 0:
+        parts[-1] += f" ({metadata.n_escenas} escenas)"
+    labels = {
+        "poblacion": "Población",
+        "osm": "Infraestructura OSM",
+        "cultivos": "Cultivos",
+    }
+    for key, val in metadata.fuentes_exposicion.items():
+        parts.append(f"{labels.get(key, key.capitalize())}: {val}")
+    return " · ".join(parts)
+
+
+def _build_summary_markdown(
+    parroquias_df: pd.DataFrame,
+    cantones_df: pd.DataFrame,
+    metadata: ReportMetadata,
+) -> str:
+    total_area = float(cantones_df["area_km2"].sum())
+    total_flood = float(cantones_df["area_inundada_km2"].sum())
+    total_pop = float(cantones_df["poblacion_total"].sum())
+    total_pop_exp = float(cantones_df["poblacion_expuesta"].sum())
+    total_esc = int(cantones_df["escuelas_total"].sum())
+    total_esc_exp = int(cantones_df["escuelas_expuestas"].sum())
+    total_sal = int(cantones_df["salud_total"].sum())
+    total_sal_exp = int(cantones_df["salud_expuestos"].sum())
+    total_vias = float(cantones_df["vias_total_km"].sum())
+    total_vias_exp = float(cantones_df["vias_expuestas_km"].sum())
+    total_cult = float(cantones_df["cultivos_total_ha"].sum())
+    total_cult_exp = float(cantones_df["cultivos_expuestos_ha"].sum())
+    n_low_cov = int(parroquias_df["cobertura_baja"].astype(bool).sum())
+
+    lines: list[str] = [
+        f"# Resumen de impacto por inundación — {metadata.provincia}",
+        "",
+        f"> **{metadata.aviso}** {OFFICIAL_SOURCE_NOTE}",
+        "",
+    ]
+    if metadata.sintetico:
+        lines.extend(
+            [
+                "> **DATOS DE PRUEBA (sintéticos):** este documento no representa una "
+                "estimación real ni debe publicarse.",
+                "",
+            ]
+        )
+
+    lines.extend(
+        [
+            f"- **Periodo analizado:** {metadata.fecha_inicio} → {metadata.fecha_corte}",
+            f"- **Generado el:** {metadata.generado_el}",
+            f"- **Fuentes:** {_format_sources_line(metadata)}",
+            f"- **Metodología:** {metadata.metodologia}",
+            "",
+            "## Totales provinciales",
+            "",
+            "| Indicador | Total | Expuesto / inundado | % |",
+            "|---|---:|---:|---:|",
+            f"| Superficie (km²) | {_fmt_num(total_area)} | {_fmt_num(total_flood)} | {_fmt_pct(_safe_pct(total_flood, total_area))} |",
+            f"| Población estimada | {_fmt_int(total_pop)} | {_fmt_int(total_pop_exp)} | {_fmt_pct(_safe_pct(total_pop_exp, total_pop))} |",
+            f"| Escuelas (OSM) | {_fmt_int(total_esc)} | {_fmt_int(total_esc_exp)} | {_fmt_pct(_safe_pct(total_esc_exp, total_esc))} |",
+            f"| Centros de salud (OSM) | {_fmt_int(total_sal)} | {_fmt_int(total_sal_exp)} | {_fmt_pct(_safe_pct(total_sal_exp, total_sal))} |",
+            f"| Vías (km, OSM) | {_fmt_num(total_vias)} | {_fmt_num(total_vias_exp)} | {_fmt_pct(_safe_pct(total_vias_exp, total_vias))} |",
+            f"| Cultivos (ha, WorldCover) | {_fmt_num(total_cult)} | {_fmt_num(total_cult_exp)} | {_fmt_pct(_safe_pct(total_cult_exp, total_cult))} |",
+            "",
+            f"Parroquias analizadas: **{len(parroquias_df)}** · "
+            f"Cantones: **{len(cantones_df)}** · "
+            f"Parroquias con cobertura radar baja (<50 %): **{n_low_cov}**.",
+            "",
+            "## Resumen por cantón",
+            "",
+            "| Cantón | Parroquias | Área inundada (km²) | % inundado | Población expuesta | Escuelas exp. | Salud exp. | Vías exp. (km) | Cultivos exp. (ha) |",
+            "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+        ]
+    )
+
+    for _, row in cantones_df.iterrows():
+        marca = " (!)" if bool(row["cobertura_baja"]) else ""
+        lines.append(
+            f"| {row['canton']}{marca} | {int(row['n_parroquias'])} | "
+            f"{_fmt_num(row['area_inundada_km2'])} | {_fmt_pct(row['pct_inundada'])} | "
+            f"{_fmt_int(row['poblacion_expuesta'])} | {int(row['escuelas_expuestas'])} | "
+            f"{int(row['salud_expuestos'])} | {_fmt_num(row['vias_expuestas_km'])} | "
+            f"{_fmt_num(row['cultivos_expuestos_ha'])} |"
+        )
+
+    if n_low_cov > 0:
+        lines.extend(
+            [
+                "",
+                "Nota: `(!)` indica cobertura radar observada menor al 50 % "
+                "(máscara de exclusión GFM en zonas urbanas densas o sombra de radar).",
+            ]
+        )
+
+    if metadata.nota_validacion:
+        lines.extend(["", "## Nota de validación", "", metadata.nota_validacion])
+
+    lines.extend(["", "## Limitaciones conocidas", ""])
+    for item in metadata.limitaciones:
+        lines.append(f"- {item}")
+
+    lines.append("")
+    return "\n".join(lines)
+
+
+def export_summary_tables(
+    impact_df: pd.DataFrame,
+    output_dir: Path | str,
+    metadata: ReportMetadata,
+    *,
+    allow_synthetic: bool = False,
+) -> dict[str, Path]:
+    """Exporta ``resumen_parroquias.csv``, ``resumen_cantones.csv`` y ``resumen_manabi.md``."""
+    _check_synthetic_guard(metadata, allow_synthetic=allow_synthetic)
+    validate_impact_table(impact_df)
+
+    out_dir = Path(output_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    parroquias_clean = (
+        pd.DataFrame(impact_df.drop(columns=["geometry"], errors="ignore"))
+        .sort_values(["poblacion_expuesta", "area_inundada_km2", "parroquia"], ascending=[False, False, True])
+        .reset_index(drop=True)
+    )
+    cantones_df = summarize_by_canton(impact_df)
+
+    parroquias_csv = out_dir / "resumen_parroquias.csv"
+    cantones_csv = out_dir / "resumen_cantones.csv"
+    slug = metadata.provincia.lower().replace("í", "i").replace("á", "a").replace("é", "e").replace("ó", "o").replace("ú", "u").replace(" ", "_")
+    summary_md = out_dir / f"resumen_{slug}.md"
+
+    parroquias_clean.to_csv(parroquias_csv, index=False, encoding="utf-8")
+    cantones_df.to_csv(cantones_csv, index=False, encoding="utf-8")
+    summary_md.write_text(
+        _build_summary_markdown(parroquias_clean, cantones_df, metadata),
+        encoding="utf-8",
+    )
+    return {
+        "parroquias_csv": parroquias_csv,
+        "cantones_csv": cantones_csv,
+        "resumen_md": summary_md,
+    }
+
+
+def _short_label(text: str, max_len: int = 20, *, drop_parens: bool = False) -> str:
+    clean = str(text).strip()
+    if drop_parens:
+        clean = re.sub(r"\s*\([^)]*\)", "", clean).strip()
+    return clean if len(clean) <= max_len else clean[: max_len - 1] + "…"
+
+
+def _slugify(name: str) -> str:
+    table = str.maketrans("áéíóúÁÉÍÓÚñÑ ", "aeiouAEIOUnN_")
+    cleaned = "".join(ch for ch in name.translate(table).lower() if ch.isalnum() or ch == "_")
+    return cleaned.strip("_")
+
+
+def render_canton_card(
+    canton_name: str,
+    impact_gdf: gpd.GeoDataFrame,
+    metadata: ReportMetadata,
+    out_path: Path | str,
+    *,
+    flood_gdf: gpd.GeoDataFrame | None = None,
+    dpi: int = 200,
+    allow_synthetic: bool = False,
+) -> Path:
+    """Genera una ficha de 1 página (PNG o PDF) para un cantón según ``D-009``."""
+    _check_synthetic_guard(metadata, allow_synthetic=allow_synthetic)
+    validate_impact_table(impact_gdf)
+    if impact_gdf.crs is None:
+        raise ValueError("impact_gdf no tiene CRS definido.")
+
+    mask = impact_gdf["canton"].astype(str).str.casefold() == canton_name.strip().casefold()
+    canton_gdf = impact_gdf.loc[mask].copy()
+    if canton_gdf.empty:
+        raise ValueError(f"Cantón no encontrado en impact_gdf: {canton_name!r}")
+
+    canton_label = str(canton_gdf["canton"].iloc[0])
+    canton_gdf = canton_gdf.to_crs(config.CRS_METRIC)
+    canton_gdf["cobertura_baja"] = canton_gdf["cobertura_baja"].astype(bool)
+    canton_summary = summarize_by_canton(canton_gdf.drop(columns=["geometry"])).iloc[0]
+    has_low_cov = bool(canton_gdf["cobertura_baja"].any())
+
+    # --- Preparar figura A4 horizontal (11.69 x 8.27 in) ---
+    fig = plt.figure(figsize=(11.69, 8.27), dpi=dpi, facecolor="#ffffff")
+    gs = GridSpec(
+        nrows=3,
+        ncols=2,
+        height_ratios=[0.88, 1.95, 2.02],
+        width_ratios=[1.12, 1.05],
+        left=0.04,
+        right=0.965,
+        top=0.84,
+        bottom=0.145,
+        hspace=0.33,
+        wspace=0.26,
+    )
+
+    # --- Cabecera ---
+    header_color = "#0f172a"
+    accent_color = "#0284c7"
+    fig.patches.append(
+        mpatches.Rectangle(
+            (0.0, 0.905), 1.0, 0.095, transform=fig.transFigure, facecolor=header_color, edgecolor="none", zorder=1
+        )
+    )
+    fig.text(
+        0.045,
+        0.962,
+        f"Cantón {canton_label} — {metadata.provincia}",
+        color="#ffffff",
+        fontsize=18,
+        fontweight="bold",
+        va="center",
+    )
+    fig.text(
+        0.045,
+        0.928,
+        f"Periodo analizado: {metadata.fecha_inicio} → {metadata.fecha_corte}   ·   "
+        f"{int(canton_summary['n_parroquias'])} parroquias   ·   "
+        f"Atlas de inundaciones El Niño 2026–27 (Ecuador)",
+        color="#cbd5e1",
+        fontsize=9.2,
+        va="center",
+    )
+
+    # Banda de aviso obligatorio
+    banner_bg = "#fee2e2" if metadata.sintetico else "#fef3c7"
+    banner_fg = "#991b1b" if metadata.sintetico else "#92400e"
+    banner_text = metadata.aviso
+    if metadata.sintetico:
+        banner_text += "  |  DATOS DE PRUEBA (SINTÉTICOS) — NO PUBLICABLE"
+    else:
+        banner_text += f"  |  {OFFICIAL_SOURCE_NOTE}"
+    fig.patches.append(
+        mpatches.Rectangle(
+            (0.0, 0.862), 1.0, 0.043, transform=fig.transFigure, facecolor=banner_bg, edgecolor="none", zorder=1
+        )
+    )
+    fig.text(
+        0.5,
+        0.8835,
+        banner_text,
+        color=banner_fg,
+        fontsize=9.0,
+        fontweight="bold",
+        ha="center",
+        va="center",
+    )
+
+    # --- Fila 1 (completa): Panel de KPIs ---
+    ax_kpi = fig.add_subplot(gs[0, :])
+    ax_kpi.set_axis_off()
+    ax_kpi.set_xlim(0, 6)
+    ax_kpi.set_ylim(0, 1)
+
+    kpis = [
+        (
+            "ÁREA INUNDADA",
+            f"{_fmt_num(canton_summary['area_inundada_km2'])} km²",
+            f"{_fmt_pct(canton_summary['pct_inundada'])} del cantón",
+            "#0369a1",
+        ),
+        (
+            "POBLACIÓN EXPUESTA",
+            _fmt_int(canton_summary["poblacion_expuesta"]),
+            f"{_fmt_pct(canton_summary['pct_poblacion_expuesta'])} de {_fmt_int(canton_summary['poblacion_total'])}",
+            "#b45309",
+        ),
+        (
+            "ESCUELAS (OSM)",
+            f"{int(canton_summary['escuelas_expuestas'])}",
+            f"de {int(canton_summary['escuelas_total'])} registradas",
+            "#0f766e",
+        ),
+        (
+            "SALUD (OSM)",
+            f"{int(canton_summary['salud_expuestos'])}",
+            f"de {int(canton_summary['salud_total'])} registrados",
+            "#be123c",
+        ),
+        (
+            "VÍAS EN INUNDACIÓN",
+            f"{_fmt_num(canton_summary['vias_expuestas_km'])} km",
+            f"de {_fmt_num(canton_summary['vias_total_km'])} km (OSM)",
+            "#4338ca",
+        ),
+        (
+            "CULTIVOS AFECTADOS",
+            f"{_fmt_num(canton_summary['cultivos_expuestos_ha'])} ha",
+            f"de {_fmt_num(canton_summary['cultivos_total_ha'])} ha (WorldCover)",
+            "#15803d",
+        ),
+    ]
+
+    for i, (label, big, sub, color) in enumerate(kpis):
+        x0 = i + 0.035
+        width = 0.93
+        card = mpatches.FancyBboxPatch(
+            (x0, 0.10),
+            width,
+            0.80,
+            boxstyle="round,pad=0.0,rounding_size=0.04",
+            facecolor="#f8fafc",
+            edgecolor="#e2e8f0",
+            linewidth=1.0,
+        )
+        ax_kpi.add_patch(card)
+        stripe = mpatches.Rectangle((x0, 0.85), width, 0.055, facecolor=color, edgecolor="none")
+        ax_kpi.add_patch(stripe)
+        ax_kpi.text(x0 + width / 2, 0.71, label, fontsize=6.8, fontweight="bold", color="#475569", ha="center", va="center")
+        ax_kpi.text(x0 + width / 2, 0.45, big, fontsize=13.5, fontweight="bold", color="#0f172a", ha="center", va="center")
+        ax_kpi.text(x0 + width / 2, 0.22, sub, fontsize=7.0, color="#64748b", ha="center", va="center")
+
+    # --- Mapa del cantón (columna izquierda, filas 1 y 2) ---
+    ax_map = fig.add_subplot(gs[1:, 0])
+    ax_map.set_facecolor("#f1f5f9")
+    ax_map.set_title(
+        "Porcentaje de área inundada por parroquia",
+        fontsize=10.5,
+        fontweight="bold",
+        color="#0f172a",
+        pad=8,
+        loc="left",
+    )
+
+    pct_vals = canton_gdf["pct_inundada"].astype(float).fillna(0.0)
+    vmax = max(float(pct_vals.max()), 5.0)
+    norm = mcolors.Normalize(vmin=0.0, vmax=vmax)
+    cmap = plt.get_cmap("Blues")
+
+    canton_gdf.plot(
+        ax=ax_map,
+        column="pct_inundada",
+        cmap=cmap,
+        norm=norm,
+        edgecolor="#475569",
+        linewidth=0.75,
+        missing_kwds={"color": "#e2e8f0", "edgecolor": "#64748b", "label": "Sin dato"},
+        zorder=2,
+    )
+
+    if has_low_cov:
+        low_gdf = canton_gdf.loc[canton_gdf["cobertura_baja"]]
+        low_gdf.plot(
+            ax=ax_map,
+            facecolor="none",
+            edgecolor="#b45309",
+            linewidth=1.1,
+            hatch="///",
+            zorder=3,
+        )
+
+    # Recorte opcional de inundación máxima al cantón
+    canton_union = canton_gdf.geometry.union_all()
+    if flood_gdf is not None and not flood_gdf.empty:
+        flood_m = flood_gdf.to_crs(config.CRS_METRIC)
+        flood_clip = flood_m.clip(canton_union)
+        if not flood_clip.empty:
+            flood_clip.plot(
+                ax=ax_map,
+                facecolor="#0284c7",
+                edgecolor="#0c4a6e",
+                linewidth=0.45,
+                alpha=0.55,
+                zorder=4,
+            )
+
+    # Márgenes limpios
+    minx, miny, maxx, maxy = canton_gdf.total_bounds
+    dx = max((maxx - minx) * 0.08, 500.0)
+    dy = max((maxy - miny) * 0.08, 500.0)
+    ax_map.set_xlim(minx - dx, maxx + dx)
+    ax_map.set_ylim(miny - dy, maxy + dy)
+    ax_map.set_xlabel("")
+    ax_map.set_ylabel("")
+    ax_map.set_xticks([])
+    ax_map.set_yticks([])
+    for spine in ax_map.spines.values():
+        spine.set_edgecolor("#cbd5e1")
+        spine.set_linewidth(0.8)
+
+    # Etiquetas para hasta 10 parroquias más relevantes (por área o inundación)
+    label_candidates = canton_gdf.sort_values(
+        ["pct_inundada", "area_km2"], ascending=[False, False]
+    ).head(10)
+    for _, row in label_candidates.iterrows():
+        pt = row.geometry.representative_point()
+        suffix = " (!)" if bool(row["cobertura_baja"]) else ""
+        base_name = _short_label(str(row["parroquia"]), max_len=15, drop_parens=True)
+        text_color = "#ffffff" if (row["pct_inundada"] > vmax * 0.65) else "#0f172a"
+        ax_map.text(
+            pt.x,
+            pt.y,
+            f"{base_name}{suffix}",
+            fontsize=6.2,
+            fontweight="bold" if row["pct_inundada"] > 0 else "normal",
+            color=text_color,
+            ha="center",
+            va="center",
+            zorder=5,
+            bbox={
+                "boxstyle": "round,pad=0.14",
+                "facecolor": "#0f172a" if text_color == "#ffffff" else "#ffffff",
+                "alpha": 0.45 if text_color == "#ffffff" else 0.72,
+                "edgecolor": "none",
+            },
+        )
+
+    # Barra de colores horizontal
+    sm = plt.cm.ScalarMappable(cmap=cmap, norm=norm)
+    sm.set_array([])
+    cbar = fig.colorbar(sm, ax=ax_map, orientation="horizontal", fraction=0.042, pad=0.045, aspect=32)
+    cbar.ax.xaxis.set_label_position("top")
+    cbar.set_label("% de área inundada (escala cantonal)", fontsize=7.2, color="#334155", labelpad=3)
+    cbar.ax.tick_params(labelsize=6.9, colors="#334155")
+
+    legend_handles = []
+    if flood_gdf is not None and not flood_gdf.empty:
+        legend_handles.append(
+            mpatches.Patch(facecolor="#0284c7", edgecolor="#0c4a6e", alpha=0.55, label="Extensión inundada máx.")
+        )
+    if has_low_cov:
+        legend_handles.append(
+            mpatches.Patch(facecolor="none", edgecolor="#b45309", hatch="///", label="Cobertura radar baja (<50 %)")
+        )
+    if legend_handles:
+        ax_map.legend(handles=legend_handles, loc="lower left", fontsize=6.8, framealpha=0.92, edgecolor="#cbd5e1")
+
+    # --- Gráfico de barras horizontal (arriba derecha): población expuesta ---
+    ax_bar = fig.add_subplot(gs[1, 1])
+    top_parr = canton_gdf.sort_values(
+        ["poblacion_expuesta", "area_inundada_km2", "parroquia"], ascending=[False, False, True]
+    ).head(8)
+    top_plot = top_parr.iloc[::-1]
+    labels_bar = [
+        f"{_short_label(str(r['parroquia']), 18, drop_parens=True)}{' (!)' if r['cobertura_baja'] else ''}"
+        for _, r in top_plot.iterrows()
+    ]
+    vals_bar = top_plot["poblacion_expuesta"].astype(float).fillna(0.0).to_numpy()
+    bar_colors = ["#b45309" if bool(c) else accent_color for c in top_plot["cobertura_baja"]]
+
+    y_pos = np.arange(len(top_plot))
+    ax_bar.barh(y_pos, vals_bar, color=bar_colors, height=0.62, edgecolor="none")
+    ax_bar.set_yticks(y_pos)
+    ax_bar.set_yticklabels(labels_bar, fontsize=7.6, color="#1e293b")
+    ax_bar.set_title(
+        "Población estimada expuesta por parroquia",
+        fontsize=10.0,
+        fontweight="bold",
+        color="#0f172a",
+        pad=8,
+        loc="left",
+    )
+    xmax = max(float(vals_bar.max()) * 1.24, 10.0)
+    ax_bar.set_xlim(0, xmax)
+    ax_bar.xaxis.grid(True, linestyle="--", alpha=0.45, color="#cbd5e1")
+    ax_bar.set_axisbelow(True)
+    ax_bar.tick_params(axis="x", labelsize=7.2, colors="#475569")
+    for spine in ("top", "right"):
+        ax_bar.spines[spine].set_visible(False)
+    ax_bar.spines["left"].set_color("#cbd5e1")
+    ax_bar.spines["bottom"].set_color("#cbd5e1")
+
+    for yi, v in zip(y_pos, vals_bar):
+        ax_bar.text(
+            v + xmax * 0.018,
+            yi,
+            _fmt_int(v),
+            va="center",
+            ha="left",
+            fontsize=7.2,
+            color="#0f172a",
+            fontweight="bold",
+        )
+
+    # --- Tabla de parroquias (abajo derecha) ---
+    ax_tbl = fig.add_subplot(gs[2, 1])
+    ax_tbl.set_axis_off()
+    ax_tbl.set_title(
+        f"Detalle por parroquia ({min(len(top_parr), 8)} de {len(canton_gdf)}, ordenadas por impacto)",
+        fontsize=9.2,
+        fontweight="bold",
+        color="#0f172a",
+        pad=4,
+        loc="left",
+    )
+
+    col_labels = ["Parroquia", "Inund. km² (%)", "Pob. exp.", "Esc./Sal.", "Vías km", "Cult. ha"]
+    table_rows = []
+    for _, row in top_parr.iterrows():
+        suffix = " (!)" if bool(row["cobertura_baja"]) else ""
+        base_name = _short_label(str(row["parroquia"]), 16, drop_parens=True)
+        table_rows.append(
+            [
+                f"{base_name}{suffix}",
+                f"{_fmt_num(row['area_inundada_km2'])} ({_fmt_pct(row['pct_inundada'])})",
+                _fmt_int(row["poblacion_expuesta"]),
+                f"{int(row['escuelas_expuestas'])} / {int(row['salud_expuestos'])}",
+                _fmt_num(row["vias_expuestas_km"]),
+                _fmt_num(row["cultivos_expuestos_ha"], 0),
+            ]
+        )
+
+    table = ax_tbl.table(
+        cellText=table_rows,
+        colLabels=col_labels,
+        colWidths=[0.27, 0.23, 0.13, 0.12, 0.12, 0.13],
+        loc="upper center",
+        bbox=[0.0, 0.0, 1.0, 0.94],
+        cellLoc="center",
+    )
+    table.auto_set_font_size(False)
+    table.set_fontsize(6.6)
+
+    for (r_idx, c_idx), cell in table.get_celld().items():
+        cell.set_edgecolor("#e2e8f0")
+        cell.set_linewidth(0.6)
+        if r_idx == 0:
+            cell.set_facecolor("#1e293b")
+            cell.set_text_props(color="#ffffff", fontweight="bold", fontsize=6.6)
+        else:
+            row_bg = "#ffffff" if r_idx % 2 == 1 else "#f8fafc"
+            if bool(top_parr.iloc[r_idx - 1]["cobertura_baja"]):
+                row_bg = "#fffbeb"
+            cell.set_facecolor(row_bg)
+            cell.set_text_props(color="#0f172a")
+            if c_idx == 0:
+                cell._loc = "left"  # noqa: SLF001
+
+    # --- Marca de agua para borradores sintéticos ---
+    if metadata.sintetico:
+        fig.text(
+            0.5,
+            0.5,
+            "DATOS DE PRUEBA",
+            color="#dc2626",
+            fontsize=56,
+            fontweight="bold",
+            alpha=0.16,
+            ha="center",
+            va="center",
+            rotation=28,
+            zorder=20,
+        )
+
+    # --- Pie de página obligatorio (AGENTS.md §4.3) ---
+    fig.patches.append(
+        mpatches.Rectangle(
+            (0.0, 0.0), 1.0, 0.118, transform=fig.transFigure, facecolor="#f8fafc", edgecolor="#cbd5e1", linewidth=0.8
+        )
+    )
+    sources_line = f"Fuentes ({metadata.fecha_corte}): {_format_sources_line(metadata)}"
+    fig.text(0.04, 0.092, sources_line, fontsize=6.15, color="#334155", fontweight="bold", va="center")
+    fig.text(0.04, 0.068, f"Metodología: {metadata.metodologia}", fontsize=6.1, color="#475569", va="center")
+    lim_text = "Limitaciones: " + " · ".join(metadata.limitaciones)
+    fig.text(0.04, 0.044, lim_text, fontsize=6.05, color="#475569", va="center")
+    val_note = metadata.nota_validacion or "Validación GFM vs. EMSR936 (Milagro) pendiente de ejecución (T-13 / T-20)."
+    cov_note = "   ·   (!) Cobertura radar observada <50 %." if has_low_cov else ""
+    fig.text(
+        0.04,
+        0.020,
+        f"Validación: {val_note}{cov_note}   ·   Esquema D-009 v{metadata.version_esquema}   ·   Generado: {metadata.generado_el}",
+        fontsize=6.0,
+        color="#64748b",
+        va="center",
+    )
+
+    out = Path(out_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    save_kwargs: dict[str, Any] = {"facecolor": fig.get_facecolor()}
+    if out.suffix.lower() == ".png":
+        save_kwargs["dpi"] = dpi
+    fig.savefig(out, **save_kwargs)
+    plt.close(fig)
+    return out
+
+
+def generate_all_canton_cards(
+    impact_gdf: gpd.GeoDataFrame,
+    metadata: ReportMetadata,
+    output_dir: Path | str,
+    *,
+    formats: tuple[str, ...] = ("png", "pdf"),
+    cantons: list[str] | tuple[str, ...] | None = None,
+    flood_gdf: gpd.GeoDataFrame | None = None,
+    dpi: int = 200,
+    allow_synthetic: bool = False,
+) -> list[Path]:
+    """Genera fichas cantonales en los formatos pedidos y devuelve las rutas creadas."""
+    _check_synthetic_guard(metadata, allow_synthetic=allow_synthetic)
+    validate_impact_table(impact_gdf)
+
+    out_dir = Path(output_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    available = sorted(impact_gdf["canton"].astype(str).unique())
+    targets = list(cantons) if cantons is not None else available
+
+    generated: list[Path] = []
+    for canton in targets:
+        slug = _slugify(canton)
+        for fmt in formats:
+            ext = fmt.lstrip(".").lower()
+            if ext not in ("png", "pdf"):
+                raise ValueError(f"Formato no soportado: {fmt!r}. Usa 'png' o 'pdf'.")
+            dest = out_dir / f"ficha_{slug}.{ext}"
+            generated.append(
+                render_canton_card(
+                    canton,
+                    impact_gdf,
+                    metadata,
+                    dest,
+                    flood_gdf=flood_gdf,
+                    dpi=dpi,
+                    allow_synthetic=allow_synthetic,
+                )
+            )
+    return generated
+
+
+__all__ = [
+    "DEFAULT_LIMITATIONS",
+    "GPKG_LAYER_FLOOD",
+    "GPKG_LAYER_PARROQUIAS",
+    "OFFICIAL_SOURCE_NOTE",
+    "REQUIRED_COLUMNS",
+    "SCHEMA_VERSION",
+    "ReportMetadata",
+    "export_summary_tables",
+    "generate_all_canton_cards",
+    "load_impact_package",
+    "render_canton_card",
+    "summarize_by_canton",
+    "validate_impact_table",
+]
