@@ -5,7 +5,8 @@ barriales de la Costa ecuatoriana. Renderiza a 2× y reduce con filtro LANCZOS
 para obtener bordes y tipografía nítidos.
 
 Uso:
-    /home/jconza/.venvs/atlas/bin/python guia-whatsapp/imagenes/generar_tarjetas.py --card 1
+    /home/jconza/.venvs/atlas/bin/python guia-whatsapp/imagenes/generar_tarjetas.py --cards 2 3 4 5
+    /home/jconza/.venvs/atlas/bin/python guia-whatsapp/imagenes/generar_tarjetas.py --all
 """
 
 from __future__ import annotations
@@ -123,6 +124,27 @@ class CardSpec:
     palette: CardPalette = CardPalette()
 
 
+@dataclass(frozen=True)
+class LayoutTier:
+    """Nivel tipográfico adaptable para que las 5 viñetas quepan sin corte."""
+
+    title_size: int
+    title_lh: float
+    body_size: int
+    body_lh: float
+    pad_v: float
+    title_gap: float
+
+
+LAYOUT_TIERS: tuple[LayoutTier, ...] = (
+    # Nivel 0: idéntico a la tarjeta 1 aprobada
+    LayoutTier(title_size=31, title_lh=37.0, body_size=26, body_lh=35.0, pad_v=24.0, title_gap=10.0),
+    LayoutTier(title_size=29, title_lh=35.0, body_size=24, body_lh=32.0, pad_v=20.0, title_gap=8.0),
+    LayoutTier(title_size=27, title_lh=33.0, body_size=23, body_lh=30.0, pad_v=17.0, title_gap=7.0),
+    LayoutTier(title_size=26, title_lh=31.0, body_size=22, body_lh=28.0, pad_v=15.0, title_gap=6.0),
+)
+
+
 CARDS: dict[int, CardSpec] = {
     1: CardSpec(
         index=1,
@@ -179,6 +201,292 @@ CARDS: dict[int, CardSpec] = {
         footer_source="Fuente oficial: Secretaría Nacional de Gestión de Riesgos (SNGR)",
         footer_urls="alertasecuador.gob.ec/el_nino  ·  gestionderiesgos.gob.ec",
     ),
+    2: CardSpec(
+        index=2,
+        filename="02_durante.png",
+        eyebrow="GUÍA DE RESPUESTA  ·  2 DE 5",
+        title_lines=("DURANTE UNA", "INUNDACIÓN"),
+        subtitle="Tu vida es primero: aléjate del agua y de la corriente",
+        items=(
+            ActionItem(
+                number=1,
+                title="Evacúa a tiempo",
+                body=(
+                    "Ante disposición oficial o peligro inminente, lleva tu mochila de "
+                    "emergencia y dirígete por las rutas establecidas hacia una zona "
+                    "segura o albergue (alertasecuador.gob.ec/el_nino)."
+                ),
+            ),
+            ActionItem(
+                number=2,
+                title="Corta servicios solo si es seguro",
+                body=(
+                    "Desconecta la energía eléctrica y cierra las llaves de gas y agua "
+                    "únicamente cuando pueda hacerse sin ponerse en riesgo."
+                ),
+            ),
+            ActionItem(
+                number=3,
+                title="NO cruces zonas inundadas",
+                body=(
+                    "No cruces ríos, quebradas, puentes afectados, calles inundadas "
+                    "ni zonas con corrientes de agua, a pie ni en vehículo."
+                ),
+            ),
+            ActionItem(
+                number=4,
+                title="Si el agua rodea tu vehículo",
+                body="Abandónalo y busca un lugar alto si es seguro hacerlo.",
+            ),
+            ActionItem(
+                number=5,
+                title="Aléjate del peligro",
+                body=(
+                    "Mantente lejos de laderas inestables, muros, postes, cables "
+                    "eléctricos y árboles con riesgo de caída."
+                ),
+            ),
+        ),
+        callout_title="En caso de emergencia, llama gratis al 9-1-1.",
+        callout_subtitle="Servicio gratuito disponible 24/7",
+        footer_source="Fuentes oficiales: Secretaría Nacional de Gestión de Riesgos (SNGR) y ECU 911",
+        footer_urls="alertasecuador.gob.ec/el_nino/recomendaciones  ·  ecu911.gob.ec",
+        palette=CardPalette(
+            header_bg="#7F1D1D",
+            header_wave="#991B1B",
+            eyebrow_bg="#B91C1C",
+            eyebrow_border="#F87171",
+            subtitle_text="#FEE2E2",
+            accent="#B91C1C",
+            accent_dark="#7F1D1D",
+            callout_bg="#FEF2F2",
+            callout_border="#B91C1C",
+            footer_bg="#450A0A",
+            footer_line="#DC2626",
+            footer_secondary="#FECACA",
+            footer_muted="#FCA5A5",
+        ),
+    ),
+    3: CardSpec(
+        index=3,
+        filename="03_despues.png",
+        eyebrow="GUÍA DE RECUPERACIÓN  ·  3 DE 5",
+        title_lines=("DESPUÉS DE UNA", "INUNDACIÓN"),
+        subtitle="Regresa con cuidado y cuida la salud de tu familia",
+        items=(
+            ActionItem(
+                number=1,
+                title="Vuelve solo con autorización oficial",
+                body=(
+                    "No regreses a una zona evacuada hasta que las autoridades "
+                    "confirmen que es seguro hacerlo."
+                ),
+            ),
+            ActionItem(
+                number=2,
+                title="Revisa riesgos antes de entrar",
+                body=(
+                    "Observa si hay grietas o hundimientos. No enciendas la luz ni "
+                    "aparatos eléctricos mojados sin revisión técnica."
+                ),
+            ),
+            ActionItem(
+                number=3,
+                title="Cuida el agua y los alimentos",
+                body=(
+                    "No consumas agua ni alimentos que hayan estado en contacto con "
+                    "aguas de inundación. Consume agua segura (embotellada o hervida)."
+                ),
+            ),
+            ActionItem(
+                number=4,
+                title="Previene la leptospirosis",
+                body=(
+                    "Usa botas de caucho si debes transitar o limpiar en zonas "
+                    "inundadas y evita contacto directo con agua o tierra contaminada "
+                    "con orina o heces de animales. Reporta animales enfermos o muertos."
+                ),
+            ),
+            ActionItem(
+                number=5,
+                title="Previene el dengue y cuida tu salud",
+                body=(
+                    "Elimina o lava periódicamente recipientes con agua estancada "
+                    "(bota tarrinas y llantas). Si tienes fiebre o malestar, no te "
+                    "automediques y acude al centro de salud más cercano."
+                ),
+            ),
+        ),
+        callout_title=(
+            "Protege a tu familia: no camines descalzo en agua estancada "
+            "y no te automediques ante fiebre."
+        ),
+        callout_subtitle="",
+        footer_source="Fuentes oficiales: Ministerio de Salud Pública (MSP) y SNGR",
+        footer_urls="salud.gob.ec  ·  alertasecuador.gob.ec/el_nino/recomendaciones",
+        palette=CardPalette(
+            header_bg="#14532D",
+            header_wave="#166534",
+            eyebrow_bg="#15803D",
+            eyebrow_border="#4ADE80",
+            subtitle_text="#DCFCE7",
+            accent="#15803D",
+            accent_dark="#14532D",
+            callout_bg="#ECFDF5",
+            callout_border="#15803D",
+            footer_bg="#052E16",
+            footer_line="#16A34A",
+            footer_secondary="#BBF7D0",
+            footer_muted="#86EFAC",
+        ),
+    ),
+    4: CardSpec(
+        index=4,
+        filename="04_mochila.png",
+        eyebrow="GUÍA DE PREPARACIÓN  ·  4 DE 5",
+        title_lines=("MOCHILA DE", "EMERGENCIA"),
+        subtitle="Lista las 24 h y de fácil acceso (para al menos 3 días)",
+        items=(
+            ActionItem(
+                number=1,
+                title="Agua y alimentos",
+                body=(
+                    "Agua potable embotellada para al menos 3 días y alimentos "
+                    "no perecibles (enlatados, granos secos)."
+                ),
+            ),
+            ActionItem(
+                number=2,
+                title="Salud e higiene",
+                body=(
+                    "Botiquín de primeros auxilios, medicamentos de uso permanente "
+                    "con recetas médicas, elementos de apoyo para personas con "
+                    "discapacidad y artículos de higiene personal."
+                ),
+            ),
+            ActionItem(
+                number=3,
+                title="Luz y comunicación",
+                body="Linterna, radio portátil y baterías de repuesto.",
+            ),
+            ActionItem(
+                number=4,
+                title="Documentos y ropa",
+                body=(
+                    "Documentos importantes en funda impermeable (con copia digital) "
+                    "y muda de ropa."
+                ),
+            ),
+            ActionItem(
+                number=5,
+                title="Mascotas",
+                body="Alimentos, agua, medicamentos y elementos de identificación.",
+            ),
+        ),
+        callout_title=(
+            "Prepara la mochila según las necesidades de cada integrante "
+            "de tu familia."
+        ),
+        callout_subtitle="",
+        footer_source="Fuente oficial: Secretaría Nacional de Gestión de Riesgos (SNGR)",
+        footer_urls=(
+            "alertasecuador.gob.ec/el_nino/recomendaciones  ·  "
+            "gestionderiesgos.gob.ec/plan-familiar-de-emergencias"
+        ),
+        palette=CardPalette(
+            header_bg="#134E4A",
+            header_wave="#115E59",
+            eyebrow_bg="#0F766E",
+            eyebrow_border="#5EEAD4",
+            subtitle_text="#CCFBF1",
+            accent="#0F766E",
+            accent_dark="#134E4A",
+            callout_bg="#F0FDFA",
+            callout_border="#0F766E",
+            footer_bg="#042F2E",
+            footer_line="#14B8A6",
+            footer_secondary="#99F6E4",
+            footer_muted="#5EEAD4",
+        ),
+    ),
+    5: CardSpec(
+        index=5,
+        filename="05_estafas_911.png",
+        eyebrow="SEGURIDAD Y CANALES OFICIALES  ·  5 DE 5",
+        title_lines=("EVITA ESTAFAS Y", "USA BIEN EL 9-1-1"),
+        subtitle="Tu ayuda y tu llamada deben llegar a quienes las necesitan",
+        items=(
+            ActionItem(
+                number=1,
+                title="Desconfía de fraudes digitales y colectas no verificadas",
+                body=(
+                    "Verifica siempre la identidad del remitente, desconfía de "
+                    "mensajes urgentes, enlaces sospechosos o pedidos de transferencia "
+                    "a cuentas personales, y no compartas datos personales o bancarios "
+                    "por canales no oficiales."
+                ),
+            ),
+            ActionItem(
+                number=2,
+                title="Dona solo por canales oficiales",
+                body=(
+                    "Confirma puntos de acopio y campañas de ayuda únicamente en "
+                    "SNGR, municipios/gobernaciones o Cruz Roja Ecuatoriana."
+                ),
+            ),
+            ActionItem(
+                number=3,
+                title="No difundas rumores",
+                body=(
+                    "No reenvíes audios, imágenes ni alertas cuya procedencia no haya "
+                    "sido verificada; confirma en alertasecuador.gob.ec, "
+                    "gestionderiesgos.gob.ec o ecu911.gob.ec."
+                ),
+            ),
+            ActionItem(
+                number=4,
+                title="Usa los canales reales de emergencia",
+                body=(
+                    "Llama gratis al 9-1-1 (24/7) o reporta con ubicación GPS desde la "
+                    "app oficial ECU 911 (mantén presionado el botón 911 por 3 segundos)."
+                ),
+            ),
+            ActionItem(
+                number=5,
+                title="Cuida la línea 9-1-1",
+                body=(
+                    "El ECU 911 y ARCOTEL pueden suspender las líneas que hagan llamadas "
+                    "falsas (30 días por afectación leve, 180 días + bloqueo del equipo "
+                    "por afectación grave y hasta suspensión definitiva)."
+                ),
+            ),
+        ),
+        callout_title=(
+            "Verifica primero. Una alerta falsa o una broma al 9-1-1 "
+            "pone vidas en riesgo."
+        ),
+        callout_subtitle="",
+        footer_source="Fuentes oficiales: ECU 911, ARCOTEL, SNGR y MINTEL",
+        footer_urls=(
+            "ecu911.gob.ec · arcotel.gob.ec · "
+            "alertasecuador.gob.ec · telecomunicaciones.gob.ec"
+        ),
+        palette=CardPalette(
+            header_bg="#1E1B4B",
+            header_wave="#312E81",
+            eyebrow_bg="#3730A3",
+            eyebrow_border="#818CF8",
+            subtitle_text="#E0E7FF",
+            accent="#3730A3",
+            accent_dark="#1E1B4B",
+            callout_bg="#EEF2FF",
+            callout_border="#3730A3",
+            footer_bg="#0F0D2E",
+            footer_line="#4F46E5",
+            footer_secondary="#C7D2FE",
+            footer_muted="#A5B4FC",
+        ),
+    ),
 }
 
 
@@ -213,6 +521,24 @@ def _wrap_text(
             current = word
     lines.append(current)
     return lines
+
+
+def _fit_font(
+    draw: ImageDraw.ImageDraw,
+    text: str,
+    weight: str,
+    start_size: int,
+    min_size: int,
+    max_width_px: int,
+) -> ImageFont.FreeTypeFont:
+    """Reduce el tamaño de fuente paso a paso hasta que el texto quepa en una línea."""
+    for size in range(start_size, min_size - 1, -1):
+        font = load_font(weight, size)
+        if _text_width(draw, text, font) <= max_width_px:
+            return font
+    raise ValueError(
+        f"El texto '{text}' excede {max_width_px / SCALE:.1f} px incluso en tamaño {min_size}."
+    )
 
 
 def _draw_wave_polygon(
@@ -276,22 +602,23 @@ def render_card(spec: CardSpec, out_path: Path | None = None) -> Path:
     canvas = Image.new("RGB", (_s(BASE_WIDTH), _s(BASE_HEIGHT)), pal.canvas)
     draw = ImageDraw.Draw(canvas)
 
-    # Tipografías
-    f_eyebrow = load_font("bold", 23)
-    f_title = load_font("black", 76)
-    f_subtitle = load_font("medium", 31)
+    margin_x = 48.0
+    card_w = BASE_WIDTH - 2 * margin_x
+    header_max_w = _s(card_w)
+    footer_max_w = _s(BASE_WIDTH - 80.0)
+
+    # Tipografías base con ajuste horizontal seguro
+    f_eyebrow = _fit_font(draw, spec.eyebrow, "bold", 23, 18, _s(card_w - 60.0))
+    widest_title = max(spec.title_lines, key=lambda s: _text_width(draw, s, load_font("black", 76)))
+    f_title = _fit_font(draw, widest_title, "black", 76, 56, header_max_w)
+    f_subtitle = _fit_font(draw, spec.subtitle, "medium", 31, 22, header_max_w)
     f_num = load_font("black", 36)
-    f_item_title = load_font("heavy", 31)
-    f_item_body = load_font("regular", 26)
     f_pill = load_font("heavy", 26)
     f_callout_title = load_font("black", 31)
     f_callout_sub = load_font("bold", 26)
-    f_footer_1 = load_font("bold", 24)
-    f_footer_2 = load_font("medium", 22)
-    f_footer_3 = load_font("regular", 20)
-
-    margin_x = 48.0
-    card_w = BASE_WIDTH - 2 * margin_x
+    f_footer_1 = _fit_font(draw, spec.footer_source, "bold", 24, 17, footer_max_w)
+    f_footer_2 = _fit_font(draw, spec.footer_urls, "medium", 22, 15, footer_max_w)
+    f_footer_3 = _fit_font(draw, spec.footer_disclaimer, "regular", 20, 14, footer_max_w)
 
     # 1. Encabezado costero (sin logos institucionales)
     header_bottom = 412.0
@@ -359,15 +686,12 @@ def render_card(spec: CardSpec, out_path: Path | None = None) -> Path:
         fill=pal.subtitle_text,
     )
 
-    # 2. Medición dinámica de tarjetas numeradas
+    # 2. Medición dinámica con niveles tipográficos adaptables
     area_top = 428.0
     area_bottom = 1528.0
-    pad_top = 24.0
-    pad_bottom = 24.0
+    min_gap = 16.0
     pad_left = 114.0
     pad_right = 26.0
-    title_gap = 10.0
-    body_lh = 35.0
     pill_gap = 16.0
     pill_h = 52.0
     accent_w = 10.0
@@ -375,32 +699,56 @@ def render_card(spec: CardSpec, out_path: Path | None = None) -> Path:
     badge_d = 66.0
 
     text_max_w = _s(card_w - pad_left - pad_right)
-
-    layouts: list[tuple[ActionItem, list[str], float]] = []
-    for item in spec.items:
-        wrapped = _wrap_text(draw, item.body, f_item_body, text_max_w)
-        item_title_h = 37.0
-        body_h = len(wrapped) * body_lh
-        extra_pill_h = (pill_gap + pill_h) if item.highlight_pill else 0.0
-        card_h = pad_top + item_title_h + title_gap + body_h + extra_pill_h + pad_bottom
-        layouts.append((item, wrapped, card_h))
-
-    n_cards = len(layouts)
-    total_cards_h = sum(h for _, _, h in layouts)
     available_h = area_bottom - area_top
-    if total_cards_h > available_h:
+
+    chosen_tier: LayoutTier | None = None
+    f_item_title: ImageFont.FreeTypeFont | None = None
+    f_item_body: ImageFont.FreeTypeFont | None = None
+    layouts: list[tuple[ActionItem, list[str], list[str], float]] = []
+
+    for tier in LAYOUT_TIERS:
+        cand_title_font = load_font("heavy", tier.title_size)
+        cand_body_font = load_font("regular", tier.body_size)
+        cand_layouts: list[tuple[ActionItem, list[str], list[str], float]] = []
+        for item in spec.items:
+            wrapped_title = _wrap_text(draw, item.title, cand_title_font, text_max_w)
+            wrapped_body = _wrap_text(draw, item.body, cand_body_font, text_max_w)
+            item_title_h = len(wrapped_title) * tier.title_lh
+            body_h = len(wrapped_body) * tier.body_lh
+            extra_pill_h = (pill_gap + pill_h) if item.highlight_pill else 0.0
+            card_h = (
+                tier.pad_v
+                + item_title_h
+                + tier.title_gap
+                + body_h
+                + extra_pill_h
+                + tier.pad_v
+            )
+            cand_layouts.append((item, wrapped_title, wrapped_body, card_h))
+
+        total_h = sum(h for _, _, _, h in cand_layouts)
+        min_needed_h = total_h + min_gap * max(len(cand_layouts) - 1, 0)
+        if min_needed_h <= available_h:
+            chosen_tier = tier
+            f_item_title = cand_title_font
+            f_item_body = cand_body_font
+            layouts = cand_layouts
+            break
+
+    if chosen_tier is None or f_item_title is None or f_item_body is None:
         raise ValueError(
-            f"Desborde vertical en tarjeta {spec.index}: "
-            f"{total_cards_h:.1f} px > {available_h:.1f} px disponibles."
+            f"Desborde vertical en tarjeta {spec.index}: no cabe ni en el nivel más compacto."
         )
 
+    n_cards = len(layouts)
+    total_cards_h = sum(h for _, _, _, h in layouts)
     gap = (available_h - total_cards_h) / (n_cards - 1) if n_cards > 1 else 0.0
     gap = min(gap, 30.0)
     used_h = total_cards_h + gap * max(n_cards - 1, 0)
     cur_y = area_top + (available_h - used_h) / 2
 
     # 3. Dibujar tarjetas numeradas
-    for item, wrapped, card_h in layouts:
+    for item, wrapped_title, wrapped_body, card_h in layouts:
         x0 = margin_x
         y0 = cur_y
         x1 = x0 + card_w
@@ -446,18 +794,24 @@ def render_card(spec: CardSpec, out_path: Path | None = None) -> Path:
             fill="#FFFFFF",
         )
 
-        # Título del punto
+        # Título del punto (envuelto si excede el ancho)
         tx = x0 + pad_left
-        ty = y0 + pad_top
-        itb = draw.textbbox((0, 0), item.title, font=f_item_title)
-        draw.text((_s(tx) - itb[0], _s(ty) - itb[1]), item.title, font=f_item_title, fill=pal.accent_dark)
+        ty = y0 + chosen_tier.pad_v
+        for t_idx, t_line in enumerate(wrapped_title):
+            itb = draw.textbbox((0, 0), t_line, font=f_item_title)
+            draw.text(
+                (_s(tx) - itb[0], _s(ty + t_idx * chosen_tier.title_lh) - itb[1]),
+                t_line,
+                font=f_item_title,
+                fill=pal.accent_dark,
+            )
 
         # Cuerpo del punto
-        by = ty + 37.0 + title_gap
-        for line_idx, line in enumerate(wrapped):
+        by = ty + len(wrapped_title) * chosen_tier.title_lh + chosen_tier.title_gap
+        for line_idx, line in enumerate(wrapped_body):
             lb = draw.textbbox((0, 0), line, font=f_item_body)
             draw.text(
-                (_s(tx) - lb[0], _s(by + line_idx * body_lh) - lb[1]),
+                (_s(tx) - lb[0], _s(by + line_idx * chosen_tier.body_lh) - lb[1]),
                 line,
                 font=f_item_body,
                 fill=pal.body_text,
@@ -465,7 +819,7 @@ def render_card(spec: CardSpec, out_path: Path | None = None) -> Path:
 
         # Destacado URL (p. ej. Alístate Ecuador)
         if item.highlight_pill:
-            py = by + len(wrapped) * body_lh + pill_gap
+            py = by + len(wrapped_body) * chosen_tier.body_lh + pill_gap
             pb = draw.textbbox((0, 0), item.highlight_pill, font=f_pill)
             pw = (pb[2] - pb[0]) / SCALE
             ph = (pb[3] - pb[1]) / SCALE
@@ -486,9 +840,10 @@ def render_card(spec: CardSpec, out_path: Path | None = None) -> Path:
 
         cur_y = y1 + gap
 
-    # 4. Recordatorio destacado
+    # 4. Recordatorio destacado (con envoltura y centrado vertical automático)
     callout_y0 = 1554.0
     callout_y1 = 1704.0
+    callout_h = callout_y1 - callout_y0
     draw.rounded_rectangle(
         [_s(margin_x), _s(callout_y0), _s(margin_x + card_w), _s(callout_y1)],
         radius=_s(20),
@@ -496,22 +851,33 @@ def render_card(spec: CardSpec, out_path: Path | None = None) -> Path:
         outline=pal.callout_border,
         width=_s(3),
     )
-    _draw_centered_text(
-        draw,
-        BASE_WIDTH / 2,
-        callout_y0 + 34.0,
-        spec.callout_title,
-        f_callout_title,
-        pal.accent_dark,
+
+    callout_max_w = _s(card_w - 72.0)
+    ct_lines = _wrap_text(draw, spec.callout_title, f_callout_title, callout_max_w)
+    cs_lines = (
+        _wrap_text(draw, spec.callout_subtitle, f_callout_sub, callout_max_w)
+        if spec.callout_subtitle.strip()
+        else []
     )
-    _draw_centered_text(
-        draw,
-        BASE_WIDTH / 2,
-        callout_y0 + 88.0,
-        spec.callout_subtitle,
-        f_callout_sub,
-        pal.accent,
-    )
+    ct_lh = 40.0
+    cs_lh = 34.0
+    mid_gap = 14.0 if cs_lines else 0.0
+    block_h = len(ct_lines) * ct_lh + mid_gap + len(cs_lines) * cs_lh
+    if block_h > callout_h - 24.0:
+        raise ValueError(
+            f"Desborde vertical en el recuadro destacado de la tarjeta {spec.index}: "
+            f"{block_h:.1f} px > {callout_h - 24.0:.1f} px."
+        )
+
+    cy = callout_y0 + (callout_h - block_h) / 2
+    for line in ct_lines:
+        _draw_centered_text(draw, BASE_WIDTH / 2, cy, line, f_callout_title, pal.accent_dark)
+        cy += ct_lh
+    if cs_lines:
+        cy += mid_gap
+        for line in cs_lines:
+            _draw_centered_text(draw, BASE_WIDTH / 2, cy, line, f_callout_sub, pal.accent)
+            cy += cs_lh
 
     # 5. Pie de fuentes oficiales + aviso ciudadano
     footer_y0 = 1736.0
@@ -555,16 +921,39 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
         description="Genera tarjetas 1080×1920 para la guía visual de WhatsApp (T-31)."
     )
-    parser.add_argument(
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument(
         "--card",
         type=int,
-        default=1,
         choices=sorted(CARDS),
-        help="Número de tarjeta a generar (por defecto: 1).",
+        help="Número de una sola tarjeta a generar.",
+    )
+    group.add_argument(
+        "--cards",
+        type=int,
+        nargs="+",
+        choices=sorted(CARDS),
+        help="Lista de tarjetas a generar (p. ej. --cards 2 3 4 5).",
+    )
+    group.add_argument(
+        "--all",
+        action="store_true",
+        help="Genera las 5 tarjetas (1 a 5).",
     )
     args = parser.parse_args(argv)
-    output = render_card(CARDS[args.card])
-    print(f"Generada: {output} ({BASE_WIDTH}x{BASE_HEIGHT})")
+
+    if args.all:
+        selected = sorted(CARDS)
+    elif args.cards:
+        selected = args.cards
+    elif args.card is not None:
+        selected = [args.card]
+    else:
+        selected = [1]
+
+    for idx in selected:
+        output = render_card(CARDS[idx])
+        print(f"Generada: {output} ({BASE_WIDTH}x{BASE_HEIGHT})")
 
 
 if __name__ == "__main__":
