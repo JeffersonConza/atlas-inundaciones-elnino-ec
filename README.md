@@ -15,7 +15,7 @@ ante la intensificación esperada en febrero–marzo de 2027.
 | 1 | Ficha de impacto por parroquia, piloto Manabí (29 ago 2026 → hoy) | 🔜 en preparación |
 | 2 | Mapa de recurrencia (pasadas inundadas / pasadas observadas) | pendiente |
 | 3 | Boletín semanal automático (GitHub Actions) | pendiente |
-| 4 | Guía visual para WhatsApp (`guia-whatsapp/`) | 🔜 textos en revisión |
+| 4 | Guía visual para WhatsApp (`guia-whatsapp/imagenes/`) | ✅ 5 tarjetas aprobadas |
 | 6 | Nota técnica: validación GFM vs. EMSR936 (Milagro) + EMSR939 cualitativo (`D-007`) | pendiente |
 
 ## Datos y fuentes
