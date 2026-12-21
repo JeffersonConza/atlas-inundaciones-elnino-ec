@@ -10,6 +10,9 @@ data/raw/*
 *.nc
 *.zip
 
+# Paquetes sintéticos de prueba (D-009, se regeneran con impact.write_synthetic_example)
+data/processed/ejemplo/
+
 # Credenciales (GFM, Earthdata, CDS, etc.)
 .env
 *.netrc
