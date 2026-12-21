@@ -32,3 +32,9 @@ Formato: contexto → decisión → consecuencias. Estado: ABIERTA / CERRADA.
 - **Estado:** CERRADA (usuario, 2026-12-21; reemplaza la referencia única EMSR939 de `D-001`/`D-002`)
 - **Contexto (`claude`, T-12):** EMSR939 cubre solo ~50 km² de San Vicente y su capa `observedEventA` (DEL, PlanetScope 2026-12-08) tiene **380 polígonos de deslizamiento (4,71 km²)** y solo **3 de inundación (1,16 km²)**, de una crecida súbita urbana; el monitoreo 2 se canceló por nubes. No sirve para validar inundación por radar (Sentinel-1/GFM). EMSR936 (Milagro, Guayas; crecida fluvial de nov 2026) tiene 2 delineaciones (DEL y DEL_MONIT01).
 - **Decisión:** validar el método GFM contra **EMSR936 (Milagro)**; usar los polígonos de inundación de **EMSR939** solo como chequeo cualitativo en Manabí. El piloto del atlas sigue siendo Manabí (`D-002`).
+
+### `D-008` — Consejos sin fuente oficial específica en la guía (T-30)
+- **Estado:** CERRADA (usuario, 2026-12-21)
+- **Contexto:** tras la verificación cruzada, 4 consejos quedaron `[SIN FUENTE]` (sin página oficial específica de SNGR/MSP/ECU 911).
+- **Decisión:** se **mantienen** como consejo general de seguridad (excepción explícita a `AGENTS.md` §4.4): (1) vehículo rodeado de agua → abandonarlo y buscar un lugar alto si es seguro; (2) no encender aparatos eléctricos mojados sin revisión técnica y hervir el agua antes de beber; (3) desconfiar de colectas en cuentas personales y donar solo por SNGR, municipios/gobernaciones o Cruz Roja. Se **eliminan** "abrelatas manual" y "silbato" de la mochila.
+- **Consecuencias:** en `textos.md` esos 3 puntos se marcan como "recomendación general (decisión del usuario, `D-008`)" en lugar de `[SIN FUENTE]`.

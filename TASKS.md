@@ -23,7 +23,7 @@ Agentes: `agy` (`agy --conversation=4c448831-a312-4a2b-a6f7-bbf73d815b0e`) · `c
 | T-11 | `atlas/boundaries.py`: parroquias de Manabí (INEC vía HDX COD-AB) | claude | agy | feat/claude-base | [R] |
 | T-12 | `atlas/flood.py`: API Rapid Mapping y descarga EMSR (sin cuenta) | claude | agy | feat/claude-base | [R] |
 | T-13 | `atlas/flood.py`: cliente GFM y extensión máxima 2026-08-29 → hoy (requiere T-02) | claude | agy | feat/claude-flood | [ ] |
-| T-14 | `atlas/exposure.py`: población (WorldPop/GHSL), escuelas/salud/vías (OSM), cultivos (WorldCover) | agy | claude | feat/agy-exposure | [R] aprobado por claude; falta WorldPop 2026 |
+| T-14 | `atlas/exposure.py`: población (WorldPop/GHSL), escuelas/salud/vías (OSM), cultivos (WorldCover) | agy | claude | feat/agy-exposure | [R] aprobado por claude (WorldPop 2026 en `201017b`); pendiente merge |
 | T-15 | `atlas/impact.py`: cruce inundación × exposición por parroquia → CSV + GeoPackage | claude | agy | feat/claude-impact | [ ] |
 | T-16 | `atlas/report.py`: ficha PDF/PNG por cantón y tabla resumen | agy | claude | feat/agy-report | [ ] |
 
@@ -37,7 +37,7 @@ Agentes: `agy` (`agy --conversation=4c448831-a312-4a2b-a6f7-bbf73d815b0e`) · `c
 
 | ID | Tarea | Responsable | Revisor | Rama | Estado |
 |---|---|---|---|---|---|
-| T-30 | Textos de 4–5 imágenes (antes/durante/después, kit, estafas, ECU 911) con fuente oficial citada | agy | claude (verificación de datos) | feat/agy-guia | [~] cambios pedidos por claude |
+| T-30 | Textos de 4–5 imágenes (antes/durante/después, kit, estafas, ECU 911) con fuente oficial citada | agy | claude (verificación de datos) | feat/agy-guia | [~] `f075c9c` revisado (URLs OK); aplicar `D-008` |
 | T-31 | Diseño de las imágenes verticales (1080×1920) | agy | claude + usuario | feat/agy-guia | [ ] |
 
 ---
