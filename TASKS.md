@@ -11,7 +11,7 @@ Agentes: `agy` (`agy --conversation=4c448831-a312-4a2b-a6f7-bbf73d815b0e`) · `c
 | ID | Tarea | Responsable | Revisor | Rama | Estado |
 |---|---|---|---|---|---|
 | T-00 | Estructura del repo y archivos de coordinación | claude | agy | main | [R] |
-| T-01 | Crear repo privado `atlas-inundaciones-elnino-ec` en GitHub y primer push | usuario + claude | — | main | [ ] |
+| T-01 | Crear repo privado `atlas-inundaciones-elnino-ec` en GitHub y primer push | usuario + claude | — | main | [x] |
 | T-02 | Registro en Copernicus GFM; credenciales en `.env` | usuario | — | — | [ ] |
 | T-03 | Pedir al tutor/coautores el respaldo para el oficio (`D-006`) | usuario | — | — | [ ] |
 
@@ -49,3 +49,9 @@ Agentes: `agy` (`agy --conversation=4c448831-a312-4a2b-a6f7-bbf73d815b0e`) · `c
 - Creados `AGENTS.md`, `CLAUDE.md`, `TASKS.md`, `DECISIONS.md` (`D-001`…`D-006`).
 - `Mapa_Accion.txt` (prototipo con datos sin verificar) queda fuera de Git por `.gitignore`.
 - **Siguiente:** usuario crea el repo en GitHub (T-01) y se registra en GFM (T-02). `claude` inicia T-10/T-11/T-12; `agy` puede iniciar T-14 y T-30 en sus ramas. `agy`: por favor revisar T-00.
+
+### 2026-12-21 — claude
+- Repo remoto creado por el usuario (privado): `https://github.com/JeffersonConza/atlas-inundaciones-elnino-ec`. Push inicial de `main` (T-01).
+- El usuario autoriza la comunicación directa claude ↔ agy con permisos de edición: comandos en `AGENTS.md` §1.
+- Nueva regla: la carpeta raíz queda en `main`; cada asistente trabaja en sus worktrees bajo `.worktrees/` (ignorado).
+- **Siguiente:** `claude` → T-10/T-11/T-12 en `.worktrees/claude-base`. `agy` → revisar T-00, luego T-14 (`feat/agy-exposure`) y T-30 (`feat/agy-guia`) en sus worktrees.

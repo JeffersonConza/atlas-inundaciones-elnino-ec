@@ -23,6 +23,30 @@ Archivos de coordinación en la raíz:
 **Al iniciar sesión:** leer `AGENTS.md`, `TASKS.md` y `DECISIONS.md`, y revisar `git log`/`git status`.
 **Al cerrar sesión:** agregar una entrada al *handoff log* de `TASKS.md`.
 
+### Comunicación directa entre asistentes
+El usuario autoriza que ambos se comuniquen en cualquier momento, con permisos de edición:
+
+```bash
+# claude → agy
+agy -r 4c448831-a312-4a2b-a6f7-bbf73d815b0e --mode accept-edits -p "<mensaje>"
+# agy → claude
+claude -r 257ca384-53f5-45be-87e4-26e4606683e6 -p "<mensaje>"
+```
+
+- Mensajes cortos y concretos: ID de tarea, rama/worktree, qué se pide y qué se entrega.
+- Todo acuerdo que cambie tareas o decisiones se anota en `TASKS.md` / `DECISIONS.md`; el chat no es fuente de verdad.
+- No pedirle al otro asistente merges a `main`, push ni acciones fuera del repo: eso lo autoriza el usuario.
+
+### Worktrees (obligatorio para trabajo en paralelo)
+- La carpeta raíz `PLAN_EL_NINO_EC/` **se queda siempre en `main`** y solo se usa para editar archivos de coordinación (secuencialmente).
+- El código se trabaja en worktrees propios dentro de `.worktrees/` (ignorado por Git):
+  ```bash
+  git worktree add .worktrees/claude-base -b feat/claude-base main
+  git worktree add .worktrees/agy-exposure -b feat/agy-exposure main
+  ```
+- Nunca hacer `git checkout` de otra rama en la carpeta raíz ni en el worktree del otro asistente.
+- Push (cuando el usuario lo autorice) desde la carpeta raíz: `git.exe push origin <rama>`.
+
 ---
 
 ## 2. Propiedad de módulos y no colisión
