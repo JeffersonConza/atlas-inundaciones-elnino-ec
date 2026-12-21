@@ -7,6 +7,7 @@ nivel parroquial (ADM3) de Ecuador.
 
 from __future__ import annotations
 
+import re
 import zipfile
 from pathlib import Path
 
@@ -33,6 +34,24 @@ COLUMNS = {
 }
 
 
+# Los nombres INEC/HDX vienen sin tildes. Corrección explícita por palabra completa
+# (revisada para Manabí); los códigos (``*_codigo``) no cambian.
+ACCENTED_WORDS = {
+    "Abdon": "Abdón", "Calderon": "Calderón", "Rio": "Río", "Placido": "Plácido",
+    "Boyaca": "Boyacá", "Junin": "Junín", "America": "América", "Union": "Unión",
+    "Gomez": "Gómez", "Pajan": "Paján", "Sebastian": "Sebastián", "Vasquez": "Vásquez",
+    "Bahia": "Bahía", "Caraquez": "Caráquez", "Angel": "Ángel", "Duran": "Durán",
+    "Ballen": "Ballén", "Cojimies": "Cojimíes", "Lopez": "López", "Jaramijo": "Jaramijó",
+    "Manabi": "Manabí", "Bolivar": "Bolívar",
+}
+_ACCENT_RE = re.compile(r"\b(" + "|".join(ACCENTED_WORDS) + r")\b")
+
+
+def add_accents(name: str) -> str:
+    """``"Bahia de Caraquez"`` → ``"Bahía de Caráquez"`` (solo palabras completas)."""
+    return _ACCENT_RE.sub(lambda m: ACCENTED_WORDS[m.group(1)], name)
+
+
 def download_boundaries(force: bool = False) -> Path:
     """Descarga el ZIP GeoJSON de HDX a ``data/raw/boundaries`` (si no existe)."""
     dest = config.get_raw_dir("boundaries") / ZIP_NAME
@@ -47,6 +66,8 @@ def tidy_parroquias(adm3: gpd.GeoDataFrame, province_code: str) -> gpd.GeoDataFr
     if subset.empty:
         raise ValueError(f"No hay parroquias para la provincia {province_code!r}")
     out = subset.rename(columns=COLUMNS).to_crs(config.CRS_STORAGE)
+    for col in ("parroquia", "canton", "provincia"):
+        out[col] = out[col].astype(str).map(add_accents)
     out["area_km2"] = out.to_crs(config.CRS_METRIC).area / 1e6
     return out.sort_values("parroquia_codigo").reset_index(drop=True)
 

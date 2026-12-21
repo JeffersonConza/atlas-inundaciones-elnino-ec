@@ -40,3 +40,23 @@ def test_area_is_in_km2():
 def test_unknown_province_raises():
     with pytest.raises(ValueError):
         boundaries.tidy_parroquias(_adm3(), "EC99")
+
+
+@pytest.mark.parametrize(
+    "raw, expected",
+    [
+        ("Bahia de Caraquez", "Bahía de Caráquez"),
+        ("Abdon Calderon (San Francisco)", "Abdón Calderón (San Francisco)"),
+        ("Riochico (Rio Chico)", "Riochico (Río Chico)"),
+        ("Manabi", "Manabí"),
+        ("Riochico", "Riochico"),  # no toca palabras que solo contienen el patrón
+        ("Angel Pedro Giler (La Estancilla)", "Ángel Pedro Giler (La Estancilla)"),
+    ],
+)
+def test_add_accents(raw, expected):
+    assert boundaries.add_accents(raw) == expected
+
+
+def test_tidy_adds_accents():
+    out = boundaries.tidy_parroquias(_adm3(), "EC13")
+    assert set(out["provincia"]) == {"Manabí"}
