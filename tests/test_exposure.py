@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -296,7 +297,7 @@ def test_summarize_population_preserves_counts_and_ignores_nodata(tmp_path: Path
     pop_tif = _write_gtiff(tmp_path / "pop.tif", arr, transform=transform, crs="EPSG:4326", nodata=-99999.0)
 
     zones = gpd.GeoDataFrame(
-        {"dpa_parroq": ["P1", "P2", "P3"]},
+        {"parroquia_codigo": ["EC130150", "EC130151", "EC132050"]},
         geometry=[
             box(-80.50, -0.60, -80.40, -0.50),  # 10 + 20 + 30 + 40 = 100
             box(-80.40, -0.60, -80.30, -0.50),  # nodata + 5 + 15 + 25 = 45
@@ -304,11 +305,14 @@ def test_summarize_population_preserves_counts_and_ignores_nodata(tmp_path: Path
         ],
         crs="EPSG:4326",
     )
-    pop = exposure.summarize_population(pop_tif, zones, id_col="dpa_parroq")
+    pop = exposure.summarize_population(pop_tif, zones, id_col="parroquia_codigo")
     assert pop.name == "population"
-    assert pop["P1"] == pytest.approx(100.0)
-    assert pop["P2"] == pytest.approx(45.0)
-    assert pop["P3"] == pytest.approx(0.0)
+    assert pop["EC130150"] == pytest.approx(100.0)
+    assert pop["EC130151"] == pytest.approx(45.0)
+    assert pop["EC132050"] == pytest.approx(0.0)
+    assert pop.attrs["population_year"] == 2026
+    assert pop.attrs["population_version"] == "R2025A_v1"
+    assert pop.attrs["population_source"] == exposure.WORLDPOP_LABEL
 
 
 def test_extract_cropland_mask_and_area_ha_utm17s(tmp_path: Path) -> None:
@@ -330,20 +334,20 @@ def test_extract_cropland_mask_and_area_ha_utm17s(tmp_path: Path) -> None:
         assert set(np.unique(src.read(1))).issubset({0, 1})
 
     zone_utm = gpd.GeoDataFrame(
-        {"dpa_parroq": ["SV01"]},
+        {"parroquia_codigo": ["EC132050"]},
         geometry=[box(origin_x, origin_y - 500.0, origin_x + 500.0, origin_y)],
         crs="EPSG:32717",
     ).to_crs("EPSG:4326")
 
-    crop_ha = exposure.summarize_cropland_area_ha(wc_4326, zone_utm, id_col="dpa_parroq")
+    crop_ha = exposure.summarize_cropland_area_ha(wc_4326, zone_utm, id_col="parroquia_codigo")
     assert crop_ha.name == "cropland_ha"
-    assert crop_ha["SV01"] == pytest.approx(1.0, rel=0.05)
+    assert crop_ha["EC132050"] == pytest.approx(1.0, rel=0.05)
 
 
 def test_summarize_osm_exposure_counts_and_roads_km() -> None:
     x0, y0 = 560000.0, 9935000.0
     zones_utm = gpd.GeoDataFrame(
-        {"dpa_parroq": ["P1", "P2"]},
+        {"parroquia_codigo": ["EC130150", "EC130151"]},
         geometry=[
             box(x0, y0, x0 + 1000.0, y0 + 1000.0),
             box(x0 + 1000.0, y0, x0 + 2000.0, y0 + 1000.0),
@@ -368,7 +372,7 @@ def test_summarize_osm_exposure_counts_and_roads_km() -> None:
         crs="EPSG:32717",
     ).to_crs("EPSG:4326")
 
-    # Vía recta de 2000 m que atraviesa P1 (1 km) y P2 (1 km)
+    # Vía recta de 2000 m que atraviesa EC130150 (1 km) y EC130151 (1 km)
     roads = gpd.GeoDataFrame(
         {"osm_id": ["way/1"]},
         geometry=[LineString([(x0, y0 + 500.0), (x0 + 2000.0, y0 + 500.0)])],
@@ -380,21 +384,21 @@ def test_summarize_osm_exposure_counts_and_roads_km() -> None:
         schools=schools,
         health=health,
         roads=roads,
-        id_col="dpa_parroq",
+        id_col="parroquia_codigo",
     )
-    assert df.loc["P1", "schools_count"] == 2
-    assert df.loc["P2", "schools_count"] == 1
-    assert df.loc["P1", "health_count"] == 0
-    assert df.loc["P2", "health_count"] == 1
-    assert df.loc["P1", "roads_km"] == pytest.approx(1.0, abs=0.01)
-    assert df.loc["P2", "roads_km"] == pytest.approx(1.0, abs=0.01)
+    assert df.loc["EC130150", "schools_count"] == 2
+    assert df.loc["EC130151", "schools_count"] == 1
+    assert df.loc["EC130150", "health_count"] == 0
+    assert df.loc["EC130151", "health_count"] == 1
+    assert df.loc["EC130150", "roads_km"] == pytest.approx(1.0, abs=0.01)
+    assert df.loc["EC130151", "roads_km"] == pytest.approx(1.0, abs=0.01)
     assert df["roads_km"].sum() == pytest.approx(2.0, abs=0.02)
 
 
 def test_summarize_exposure_by_zone_end_to_end(tmp_path: Path) -> None:
     x0, y0 = 560000.0, 9935000.0
     zones = gpd.GeoDataFrame(
-        {"dpa_parroq": ["SV01"]},
+        {"parroquia_codigo": ["EC132050"]},
         geometry=[box(x0, y0 - 500.0, x0 + 500.0, y0)],
         crs="EPSG:32717",
     ).to_crs("EPSG:4326")
@@ -435,7 +439,7 @@ def test_summarize_exposure_by_zone_end_to_end(tmp_path: Path) -> None:
         schools=schools,
         health=health,
         roads=roads,
-        id_col="dpa_parroq",
+        id_col="parroquia_codigo",
     )
     assert list(df.columns) == [
         "population",
@@ -444,11 +448,14 @@ def test_summarize_exposure_by_zone_end_to_end(tmp_path: Path) -> None:
         "health_count",
         "roads_km",
     ]
-    assert df.loc["SV01", "population"] == pytest.approx(500.0)
-    assert df.loc["SV01", "cropland_ha"] == pytest.approx(10.0)
-    assert df.loc["SV01", "schools_count"] == 1
-    assert df.loc["SV01", "health_count"] == 0
-    assert df.loc["SV01", "roads_km"] == pytest.approx(0.5, abs=0.01)
+    assert df.loc["EC132050", "population"] == pytest.approx(500.0)
+    assert df.loc["EC132050", "cropland_ha"] == pytest.approx(10.0)
+    assert df.loc["EC132050", "schools_count"] == 1
+    assert df.loc["EC132050", "health_count"] == 0
+    assert df.loc["EC132050", "roads_km"] == pytest.approx(0.5, abs=0.01)
+    assert df.attrs["population_year"] == 2026
+    assert df.attrs["population_version"] == "R2025A_v1"
+    assert df.attrs["population_source"] == exposure.WORLDPOP_LABEL
 
 
 def test_download_worldpop_streams_caches_and_clips(
@@ -486,6 +493,15 @@ def test_download_worldpop_streams_caches_and_clips(
 
     monkeypatch.setattr(exposure.requests, "get", fake_get)
 
+    assert (
+        exposure.WORLDPOP_ECU_URLS[exposure.WORLDPOP_DEFAULT_DATASET]
+        == "https://data.worldpop.org/GIS/Population/Global_2015_2030/R2025A/2026/ECU/v1/100m/constrained/ecu_pop_2026_CN_100m_R2025A_v1.tif"
+    )
+    assert exposure.WORLDPOP_YEAR == 2026
+    assert exposure.WORLDPOP_VERSION == "R2025A_v1"
+    assert isinstance(exposure.START_DATE, date)
+    assert exposure.START_DATE == date(2026, 8, 29)
+
     out_dir = tmp_path / "cache"
     aoi = (-80.449, -0.649, -80.351, -0.551)
     clipped = exposure.download_worldpop(aoi=aoi, output_dir=out_dir, filename="ecu_wp.tif")
@@ -493,6 +509,10 @@ def test_download_worldpop_streams_caches_and_clips(
     assert clipped.exists()
     with rasterio.open(clipped) as src:
         assert src.read(1).shape == (2, 2)
+        tags = src.tags()
+        assert tags.get("year") == "2026"
+        assert tags.get("version") == "R2025A_v1"
+        assert tags.get("source") == "WorldPop"
 
     # Segunda llamada reutiliza caché
     clipped2 = exposure.download_worldpop(aoi=aoi, output_dir=out_dir, filename="ecu_wp.tif")

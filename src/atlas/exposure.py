@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -35,17 +36,33 @@ try:
         RAW_DIR,
         START_DATE,
         get_data_dir,
+        get_processed_dir,
+        get_raw_dir,
     )
 except ImportError:
     # TODO: eliminar fallback cuando T-10 (feat/claude-base) se integre en main
     CRS_STORAGE = "EPSG:4326"
     CRS_METRIC = "EPSG:32717"
-    START_DATE = "2026-08-29"
+    START_DATE = date(2026, 8, 29)
 
     def get_data_dir() -> Path:
         """Devuelve la carpeta base de datos desde ATLAS_DATA_DIR o ``./data``."""
         env_dir = os.environ.get("ATLAS_DATA_DIR")
         return Path(env_dir) if env_dir else Path("data")
+
+    def get_raw_dir(*parts: str, create: bool = True) -> Path:
+        """Subcarpeta de ``data/raw`` (descargas, no versionadas)."""
+        path = get_data_dir().joinpath("raw", *parts)
+        if create:
+            path.mkdir(parents=True, exist_ok=True)
+        return path
+
+    def get_processed_dir(*parts: str, create: bool = True) -> Path:
+        """Subcarpeta de ``data/processed`` (resultados livianos publicables)."""
+        path = get_data_dir().joinpath("processed", *parts)
+        if create:
+            path.mkdir(parents=True, exist_ok=True)
+        return path
 
     RAW_DIR = get_data_dir() / "raw"
     PROCESSED_DIR = get_data_dir() / "processed"
@@ -54,18 +71,19 @@ except ImportError:
 MANABI_BBOX: tuple[float, float, float, float] = (-81.10, -1.95, -79.35, 0.40)
 SAN_VICENTE_BBOX: tuple[float, float, float, float] = (-80.55, -0.75, -80.25, -0.45)
 
-# Población WorldPop Ecuador (100 m, ajustado a Naciones Unidas, 2020)
+# Población primaria: WorldPop R2025A 2026 constrained 100 m (GHSL como respaldo)
+WORLDPOP_YEAR = 2026
+WORLDPOP_VERSION = "R2025A_v1"
+WORLDPOP_DEFAULT_DATASET = "constrained_100m_2026"
+WORLDPOP_LABEL = "WorldPop R2025A_v1 (2026, constrained 100m)"
+_WORLDPOP_ECU_2026_URL = (
+    "https://data.worldpop.org/GIS/Population/"
+    "Global_2015_2030/R2025A/2026/ECU/v1/100m/constrained/"
+    "ecu_pop_2026_CN_100m_R2025A_v1.tif"
+)
 WORLDPOP_ECU_URLS: dict[str, str] = {
-    "constrained_100m": (
-        "https://data.worldpop.org/GIS/Population/"
-        "Global_2000_2020_Constrained/2020/BSGM/ECU/"
-        "ecu_ppp_2020_UNadj_constrained.tif"
-    ),
-    "unconstrained_100m": (
-        "https://data.worldpop.org/GIS/Population/"
-        "Global_2000_2020_UNadj/2020/ECU/"
-        "ecu_ppp_2020_UNadj.tif"
-    ),
+    "constrained_100m_2026": _WORLDPOP_ECU_2026_URL,
+    "constrained_100m": _WORLDPOP_ECU_2026_URL,
 }
 
 # ESA WorldCover vía Microsoft Planetary Computer STAC
@@ -120,7 +138,7 @@ AOILike = BBox | BaseGeometry | gpd.GeoDataFrame
 
 def _default_output_dir() -> Path:
     """Resuelve dinámicamente ``<data_dir>/raw/exposure``."""
-    return get_data_dir() / "raw" / "exposure"
+    return get_raw_dir("exposure", create=True)
 
 
 def _validate_bbox(bbox: BBox) -> BBox:
@@ -215,6 +233,7 @@ def clip_raster_to_aoi(
     *,
     all_touched: bool = False,
     nodata: float | int | None = None,
+    tags: dict[str, str] | None = None,
 ) -> Path:
     """Recorta un ráster al polígono del AOI y guarda un GeoTIFF comprimido."""
     src_path = Path(raster_path)
@@ -250,6 +269,8 @@ def clip_raster_to_aoi(
     dst_path.parent.mkdir(parents=True, exist_ok=True)
     with rasterio.open(dst_path, "w", **meta) as dst:
         dst.write(data)
+        if tags:
+            dst.update_tags(**tags)
     return dst_path
 
 
@@ -257,16 +278,19 @@ def download_worldpop(
     aoi: AOILike | None = None,
     *,
     output_dir: Path | str | None = None,
-    dataset: str = "constrained_100m",
+    dataset: str = WORLDPOP_DEFAULT_DATASET,
     url: str | None = None,
     filename: str | None = None,
     overwrite: bool = False,
     timeout: int = 120,
 ) -> Path:
-    """Descarga población WorldPop para Ecuador y opcionalmente la recorta al AOI.
+    """Descarga población WorldPop R2025A 2026 constrained 100 m para Ecuador.
 
-    Usa caché local en ``<output_dir>`` (por defecto ``<data_dir>/raw/exposure``)
-    y escritura atómica mediante archivo temporal ``.part``.
+    Usa ``WorldPop R2025A_v1 (2026, constrained 100m)`` como fuente primaria
+    (GHSL queda como respaldo). Almacena caché local en ``<output_dir>`` (por
+    defecto ``get_raw_dir("exposure")``) y escribe de forma atómica con ``.part``.
+    Si se especifica ``aoi``, recorta al polígono y registra metadatos de año
+    y versión en las etiquetas del GeoTIFF resultante.
     """
     if url is None:
         if dataset not in WORLDPOP_ECU_URLS:
@@ -279,7 +303,7 @@ def download_worldpop(
     out_dir = Path(output_dir) if output_dir is not None else _default_output_dir()
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    target_name = filename or Path(download_url).name or f"worldpop_ecu_{dataset}.tif"
+    target_name = filename or Path(download_url).name or "ecu_pop_2026_CN_100m_R2025A_v1.tif"
     raw_path = out_dir / target_name
 
     if overwrite or not raw_path.exists():
@@ -302,7 +326,13 @@ def download_worldpop(
 
     clipped_path = out_dir / f"{raw_path.stem}_clipped.tif"
     if overwrite or not clipped_path.exists():
-        return clip_raster_to_aoi(raw_path, aoi, clipped_path)
+        wp_tags = {
+            "source": "WorldPop",
+            "year": str(WORLDPOP_YEAR),
+            "version": WORLDPOP_VERSION,
+            "dataset": dataset,
+        }
+        return clip_raster_to_aoi(raw_path, aoi, clipped_path, tags=wp_tags)
     return clipped_path
 
 
@@ -315,20 +345,36 @@ def summarize_population(
 ) -> pd.Series:
     """Suma la población por polígono sin remuestrear el ráster de conteos.
 
+    Pensada para resúmenes de exposición base a escala de parroquia/zona; **no**
+    es apta para polígonos de inundación sub-píxel menores a la malla de 100 m
+    (p. ej. píxeles GFM de 20 m con ``all_touched=False``), caso que resuelve
+    ``atlas.impact`` mediante fracción inundada por píxel.
+
     Reproyecta las geometrías de ``zones`` al CRS nativo del ráster para
     preservar los valores de conteo por píxel. Ignora valores nodata, no
     finitos o negativos. Zonas fuera de la extensión del ráster devuelven 0.0.
+    Adjunta metadatos de fuente, año y versión en ``Series.attrs``.
     """
     idx = _zone_index(zones, id_col)
     if zones.empty:
-        return pd.Series([], index=idx, name="population", dtype=float)
+        empty_series = pd.Series([], index=idx, name="population", dtype=float)
+        empty_series.attrs.update(
+            {
+                "population_source": WORLDPOP_LABEL,
+                "population_year": WORLDPOP_YEAR,
+                "population_version": WORLDPOP_VERSION,
+            }
+        )
+        return empty_series
     if zones.crs is None:
         raise ValueError("El GeoDataFrame de zonas no tiene CRS definido.")
 
     totals: list[float] = []
+    raster_tags: dict[str, str] = {}
     with rasterio.open(Path(raster_path)) as src:
         if src.crs is None:
             raise ValueError(f"El ráster '{raster_path}' no tiene CRS definido.")
+        raster_tags = dict(src.tags() or {})
         zones_src = zones.to_crs(src.crs)
         nodata_val = src.nodata
 
@@ -355,7 +401,19 @@ def summarize_population(
             valid_vals = valid_vals[np.isfinite(valid_vals) & (valid_vals >= 0.0)]
             totals.append(float(valid_vals.sum()) if valid_vals.size else 0.0)
 
-    return pd.Series(totals, index=idx, name="population", dtype=float)
+    series = pd.Series(totals, index=idx, name="population", dtype=float)
+    raw_year = raster_tags.get("year")
+    pop_year: int | str = (
+        int(raw_year) if raw_year and str(raw_year).isdigit() else (raw_year or WORLDPOP_YEAR)
+    )
+    series.attrs.update(
+        {
+            "population_source": raster_tags.get("source", WORLDPOP_LABEL),
+            "population_year": pop_year,
+            "population_version": raster_tags.get("version", WORLDPOP_VERSION),
+        }
+    )
+    return series
 
 
 def build_overpass_query(
@@ -846,9 +904,12 @@ def summarize_exposure_by_zone(
     """Combina todas las capas de exposición disponibles en una tabla por zona."""
     idx = _zone_index(zones, id_col)
     parts: list[pd.DataFrame | pd.Series] = []
+    pop_attrs: dict[str, Any] = {}
 
     if population_raster is not None:
-        parts.append(summarize_population(population_raster, zones, id_col=id_col))
+        pop_series = summarize_population(population_raster, zones, id_col=id_col)
+        pop_attrs = dict(pop_series.attrs)
+        parts.append(pop_series)
     if worldcover_raster is not None:
         parts.append(summarize_cropland_area_ha(worldcover_raster, zones, id_col=id_col))
     if schools is not None or health is not None or roads is not None:
@@ -864,7 +925,10 @@ def summarize_exposure_by_zone(
 
     if not parts:
         return pd.DataFrame(index=idx)
-    return pd.concat(parts, axis=1)
+    result = pd.concat(parts, axis=1)
+    if pop_attrs:
+        result.attrs.update(pop_attrs)
+    return result
 
 
 __all__ = [
@@ -884,7 +948,11 @@ __all__ = [
     "WORLDCOVER_COLLECTION",
     "WORLDCOVER_CROPLAND_CLASS",
     "WORLDCOVER_WATER_CLASS",
+    "WORLDPOP_DEFAULT_DATASET",
     "WORLDPOP_ECU_URLS",
+    "WORLDPOP_LABEL",
+    "WORLDPOP_VERSION",
+    "WORLDPOP_YEAR",
     "build_overpass_query",
     "clip_raster_to_aoi",
     "download_worldcover",
@@ -892,6 +960,8 @@ __all__ = [
     "extract_cropland_mask",
     "fetch_osm_layer",
     "get_data_dir",
+    "get_processed_dir",
+    "get_raw_dir",
     "load_osm_from_file",
     "normalize_aoi",
     "parse_overpass_response",
