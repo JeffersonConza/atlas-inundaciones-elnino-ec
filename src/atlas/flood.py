@@ -66,9 +66,20 @@ def download_product(download_url: str, activation_code: str, force: bool = Fals
         raise ValueError("Producto sin URL de descarga (¿cancelado o pendiente?)")
     dest = config.get_raw_dir("emsr", activation_code) / Path(download_url).name
     if force or not dest.exists():
-        tmp = dest.with_suffix(".part")
-        urllib.request.urlretrieve(download_url, tmp)
+        download_file(download_url, dest)
+    return dest
+
+
+def download_file(url: str, dest: Path, timeout: int = 300) -> Path:
+    """Descarga ``url`` a ``dest`` vía un ``.part`` que se borra si falla."""
+    tmp = dest.with_suffix(dest.suffix + ".part")
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as resp, open(tmp, "wb") as out:
+            while chunk := resp.read(1 << 20):
+                out.write(chunk)
         tmp.replace(dest)
+    finally:
+        tmp.unlink(missing_ok=True)
     return dest
 
 
@@ -76,14 +87,18 @@ def _gpkg_in_zip(zip_path: Path) -> str:
     import zipfile
 
     with zipfile.ZipFile(zip_path) as zf:
-        member = next(n for n in zf.namelist() if n.endswith(".gpkg"))
+        member = next((n for n in zf.namelist() if n.endswith(".gpkg")), None)
+    if member is None:
+        raise ValueError(f"{Path(zip_path).name} no contiene un GeoPackage")
     return f"/vsizip/{zip_path}/{member}"
 
 
 def read_observed_event(zip_path: Path) -> gpd.GeoDataFrame:
     """Capa ``observedEventA`` (inundación, deslizamientos…) de un producto EMSR."""
     gpkg = _gpkg_in_zip(zip_path)
-    layer = next(name for name, _ in pyogrio.list_layers(gpkg) if "observedEventA" in name)
+    layer = next((name for name, _ in pyogrio.list_layers(gpkg) if "observedEventA" in name), None)
+    if layer is None:
+        raise ValueError(f"{Path(zip_path).name} no tiene capa observedEventA")
     return gpd.read_file(gpkg, layer=layer).to_crs(config.CRS_STORAGE)
 
 

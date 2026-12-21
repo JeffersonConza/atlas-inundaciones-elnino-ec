@@ -62,6 +62,8 @@ def compare_extents(
     excluded = _union_metric(not_analysed)
     if excluded is not None:
         area = area.difference(excluded)
+    if area.is_empty or area.area == 0:
+        raise ValueError("No queda área evaluable tras descontar las zonas no analizadas")
 
     pred = _union_metric(predicted)
     ref = _union_metric(reference)
@@ -90,8 +92,12 @@ def compare_extents(
     )
 
 
-def read_emsr_reference(zip_path: Path) -> dict[str, gpd.GeoDataFrame]:
-    """Capas de un producto EMSR para validar: inundación, AOI y no analizado."""
+def read_emsr_reference(zip_path: Path | str) -> dict[str, gpd.GeoDataFrame | None]:
+    """Capas de un producto EMSR para validar: inundación, AOI y no analizado.
+
+    ``not_analysed`` y ``footprint`` pueden ser ``None`` si el producto no las trae.
+    """
+    zip_path = Path(zip_path)
     gpkg = flood._gpkg_in_zip(zip_path)
     layers = {name for name, _ in pyogrio.list_layers(gpkg)}
 

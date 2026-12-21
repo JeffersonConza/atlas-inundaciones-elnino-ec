@@ -60,3 +60,14 @@ def test_empty_prediction_gives_zero_recall():
 def test_empty_eval_area_raises():
     with pytest.raises(ValueError):
         validation.compare_extents(_gdf(_cell(0, 0)), _gdf(_cell(0, 0)), _gdf())
+
+
+def test_fully_excluded_eval_area_raises():
+    with pytest.raises(ValueError):
+        validation.compare_extents(_gdf(_cell(0, 0)), _gdf(_cell(0, 0)), AOI, not_analysed=AOI)
+
+
+def test_empty_reference():
+    s = validation.compare_extents(_gdf(_cell(0, 0)), _gdf(), AOI)
+    assert s.precision == 0
+    assert math.isnan(s.recall) and math.isnan(s.bias)

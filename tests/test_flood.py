@@ -49,3 +49,12 @@ def test_summarize_events():
     s = flood.summarize_events(_observed()).set_index("event_type")
     assert s.loc["6-Mass Movement", "poligonos"] == 2
     assert s.loc["5-Flood", "area_km2"] > 1.0
+
+
+def test_download_file_cleans_part_on_error(tmp_path):
+    import pytest
+    dest = tmp_path / "x.zip"
+    with pytest.raises(Exception):
+        flood.download_file("http://127.0.0.1:9/nada.zip", dest, timeout=2)
+    assert not dest.exists()
+    assert not (tmp_path / "x.zip.part").exists()

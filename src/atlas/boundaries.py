@@ -7,13 +7,12 @@ nivel parroquial (ADM3) de Ecuador.
 
 from __future__ import annotations
 
-import urllib.request
 import zipfile
 from pathlib import Path
 
 import geopandas as gpd
 
-from atlas import config
+from atlas import config, flood
 
 HDX_GEOJSON_ZIP_URL = (
     "https://data.humdata.org/dataset/ab3c7592-3b0c-41cd-999a-2919a6b243f2/"
@@ -38,9 +37,7 @@ def download_boundaries(force: bool = False) -> Path:
     """Descarga el ZIP GeoJSON de HDX a ``data/raw/boundaries`` (si no existe)."""
     dest = config.get_raw_dir("boundaries") / ZIP_NAME
     if force or not dest.exists():
-        tmp = dest.with_suffix(".part")
-        urllib.request.urlretrieve(HDX_GEOJSON_ZIP_URL, tmp)
-        tmp.replace(dest)
+        flood.download_file(HDX_GEOJSON_ZIP_URL, dest)
     return dest
 
 
@@ -64,6 +61,8 @@ def load_parroquias(
     elif not zip_path.exists():
         raise FileNotFoundError(zip_path)
     with zipfile.ZipFile(zip_path) as zf:
-        member = next(n for n in zf.namelist() if n.endswith(ADM3_MEMBER))
+        member = next((n for n in zf.namelist() if n.endswith(ADM3_MEMBER)), None)
+    if member is None:
+        raise ValueError(f"{zip_path.name} no contiene {ADM3_MEMBER}")
     adm3 = gpd.read_file(f"/vsizip/{zip_path}/{member}")
     return tidy_parroquias(adm3, province_code)
