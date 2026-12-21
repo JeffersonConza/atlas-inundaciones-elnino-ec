@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import zipfile
 from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
@@ -229,7 +230,13 @@ def test_fetch_osm_layer_caches_and_clips_polygon(
         def json(self) -> dict:
             return payload
 
-    def fake_post(url: str, data: dict, timeout: int) -> FakeResponse:
+    def fake_post(
+        url: str,
+        data: dict,
+        timeout: int,
+        headers: dict | None = None,
+    ) -> FakeResponse:
+        assert headers and "User-Agent" in headers
         calls["count"] += 1
         return FakeResponse()
 
@@ -558,3 +565,111 @@ def test_download_worldcover_mosaics_two_stac_tiles(
     # Mitad izquierda de tile1 (40), mitad derecha de tile2 (10)
     assert set(np.unique(mosaic[:, :2])) == {40}
     assert set(np.unique(mosaic[:, 2:])) == {10}
+
+
+def _make_gpkg_zip(zip_path: Path, gpkg_name: str, layers: dict[str, gpd.GeoDataFrame]) -> Path:
+    tmp_gpkg = zip_path.parent / gpkg_name
+    for lyr_name, gdf in layers.items():
+        gdf.to_file(tmp_gpkg, layer=lyr_name, driver="GPKG")
+    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.write(tmp_gpkg, arcname=gpkg_name)
+    tmp_gpkg.unlink()
+    return zip_path
+
+
+def test_fetch_hotosm_layer_reads_zip_clips_and_caches(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    out_dir = tmp_path / "hotosm"
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    schools_zip = _make_gpkg_zip(
+        out_dir / "hotosm_ecu_education_facilities_osm_gpkg.zip",
+        "education_facilities.gpkg",
+        {
+            "points": gpd.GeoDataFrame(
+                {
+                    "id": ["10", "11"],
+                    "name": ["Esc 1", "Fuera"],
+                    "amenity": ["school", "school"],
+                },
+                geometry=[Point(-80.45, -1.05), Point(-79.00, -1.00)],
+                crs="EPSG:4326",
+            ),
+            "polygons": gpd.GeoDataFrame(
+                {
+                    "id": ["way/20"],
+                    "name": ["Colegio Poli"],
+                    "amenity": ["college"],
+                },
+                geometry=[box(-80.46, -1.06, -80.455, -1.055)],
+                crs="EPSG:4326",
+            ),
+        },
+    )
+    health_zip = _make_gpkg_zip(
+        out_dir / "hotosm_ecu_health_facilities_osm_gpkg.zip",
+        "health_facilities.gpkg",
+        {
+            "health_facilities": gpd.GeoDataFrame(
+                {
+                    "id": ["30"],
+                    "name": ["Centro Salud"],
+                    "amenity": [None],
+                    "healthcare": ["clinic"],
+                },
+                geometry=[Point(-80.44, -1.04)],
+                crs="EPSG:4326",
+            )
+        },
+    )
+    roads_zip = _make_gpkg_zip(
+        out_dir / "hotosm_ecu_roads_osm_gpkg.zip",
+        "roads.gpkg",
+        {
+            "roads": gpd.GeoDataFrame(
+                {
+                    "id": ["100", "101"],
+                    "name": ["Via Principal", "Sendero"],
+                    "highway": ["primary", "footway"],
+                },
+                geometry=[
+                    LineString([(-80.48, -1.05), (-80.42, -1.05)]),
+                    LineString([(-80.48, -1.04), (-80.42, -1.04)]),
+                ],
+                crs="EPSG:4326",
+            )
+        },
+    )
+
+    dl_calls = {"count": 0}
+
+    def fake_download(category: str, **kwargs) -> Path:
+        dl_calls["count"] += 1
+        return {"schools": schools_zip, "health": health_zip, "roads": roads_zip}[category]
+
+    monkeypatch.setattr(exposure, "download_hotosm_gpkg", fake_download)
+
+    aoi = box(-80.50, -1.10, -80.40, -1.00)
+    schools = exposure.fetch_hotosm_layer(aoi, "schools", output_dir=out_dir)
+    assert list(schools.columns) == list(exposure.OSM_SCHEMA_COLUMNS)
+    assert len(schools) == 2
+    assert set(schools["osm_id"]) == {"node/10", "way/20"}
+    assert all(schools.geometry.geom_type == "Point")
+    assert (out_dir / "osm_schools.gpkg").exists()
+
+    # Segunda llamada reutiliza caché (sin volver a invocar download_hotosm_gpkg)
+    schools2 = exposure.fetch_hotosm_layer(aoi, "schools", output_dir=out_dir)
+    assert dl_calls["count"] == 1
+    assert len(schools2) == 2
+
+    health = exposure.fetch_hotosm_layer(aoi, "health", output_dir=out_dir)
+    assert list(health.columns) == list(exposure.OSM_SCHEMA_COLUMNS)
+    assert len(health) == 1
+    assert health.iloc[0]["subtype"] == "clinic"
+
+    roads = exposure.fetch_hotosm_layer(aoi, "roads", output_dir=out_dir)
+    assert list(roads.columns) == list(exposure.OSM_SCHEMA_COLUMNS)
+    assert len(roads) == 1
+    assert roads.iloc[0]["subtype"] == "primary"

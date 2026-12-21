@@ -8,8 +8,8 @@ Almacena vectores en ``EPSG:4326`` y calcula áreas y longitudes en ``EPSG:32717
 from __future__ import annotations
 
 import contextlib
-import os
-from datetime import date
+import tempfile
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -17,55 +17,27 @@ import geopandas as gpd
 import numpy as np
 import pandas as pd
 import planetary_computer
+import pyogrio
 import pystac_client
 import rasterio
 import requests
 from rasterio.crs import CRS
-from rasterio.io import MemoryFile
 from rasterio.mask import mask as rio_mask
 from rasterio.merge import merge as rio_merge
 from rasterio.warp import Resampling, calculate_default_transform, reproject
 from shapely.geometry import LineString, Point, box
 from shapely.geometry.base import BaseGeometry
 
-try:
-    from atlas.config import (
-        CRS_METRIC,
-        CRS_STORAGE,
-        PROCESSED_DIR,
-        RAW_DIR,
-        START_DATE,
-        get_data_dir,
-        get_processed_dir,
-        get_raw_dir,
-    )
-except ImportError:
-    # TODO: eliminar fallback cuando T-10 (feat/claude-base) se integre en main
-    CRS_STORAGE = "EPSG:4326"
-    CRS_METRIC = "EPSG:32717"
-    START_DATE = date(2026, 8, 29)
-
-    def get_data_dir() -> Path:
-        """Devuelve la carpeta base de datos desde ATLAS_DATA_DIR o ``./data``."""
-        env_dir = os.environ.get("ATLAS_DATA_DIR")
-        return Path(env_dir) if env_dir else Path("data")
-
-    def get_raw_dir(*parts: str, create: bool = True) -> Path:
-        """Subcarpeta de ``data/raw`` (descargas, no versionadas)."""
-        path = get_data_dir().joinpath("raw", *parts)
-        if create:
-            path.mkdir(parents=True, exist_ok=True)
-        return path
-
-    def get_processed_dir(*parts: str, create: bool = True) -> Path:
-        """Subcarpeta de ``data/processed`` (resultados livianos publicables)."""
-        path = get_data_dir().joinpath("processed", *parts)
-        if create:
-            path.mkdir(parents=True, exist_ok=True)
-        return path
-
-    RAW_DIR = get_data_dir() / "raw"
-    PROCESSED_DIR = get_data_dir() / "processed"
+from atlas.config import (
+    CRS_METRIC,
+    CRS_STORAGE,
+    PROCESSED_DIR,
+    RAW_DIR,
+    START_DATE,
+    get_data_dir,
+    get_processed_dir,
+    get_raw_dir,
+)
 
 # Referencias espaciales en EPSG:4326 (minx, miny, maxx, maxy)
 MANABI_BBOX: tuple[float, float, float, float] = (-81.10, -1.95, -79.35, 0.40)
@@ -106,8 +78,29 @@ WORLDCOVER_CLASSES: dict[int, str] = {
     100: "Musgos y líquenes",
 }
 
-# OpenStreetMap (Overpass API)
+# OpenStreetMap (Overpass API y HDX HOTOSM Ecuador GeoPackage)
 OVERPASS_API_URL = "https://overpass-api.de/api/interpreter"
+OVERPASS_HEADERS: dict[str, str] = {
+    "User-Agent": (
+        "atlas-inundaciones-elnino-ec/0.1 "
+        "(https://github.com/JeffersonConza/atlas-inundaciones-elnino-ec)"
+    ),
+    "Accept": "application/json",
+}
+HOTOSM_ECU_URLS: dict[str, str] = {
+    "schools": (
+        "https://production-raw-data-api.s3.amazonaws.com/ISO3/ECU/"
+        "education_facilities/hotosm_ecu_education_facilities_osm_gpkg.zip"
+    ),
+    "health": (
+        "https://production-raw-data-api.s3.amazonaws.com/ISO3/ECU/"
+        "health_facilities/hotosm_ecu_health_facilities_osm_gpkg.zip"
+    ),
+    "roads": (
+        "https://production-raw-data-api.s3.amazonaws.com/ISO3/ECU/"
+        "roads/hotosm_ecu_roads_osm_gpkg.zip"
+    ),
+}
 OSM_ROAD_HIGHWAYS: tuple[str, ...] = (
     "motorway",
     "trunk",
@@ -561,7 +554,12 @@ def fetch_osm_layer(
         return gdf
 
     query = build_overpass_query(bbox, category, timeout=timeout)
-    resp = requests.post(overpass_url, data={"data": query}, timeout=timeout)
+    resp = requests.post(
+        overpass_url,
+        data={"data": query},
+        headers=OVERPASS_HEADERS,
+        timeout=timeout,
+    )
     resp.raise_for_status()
     gdf = parse_overpass_response(resp.json(), category)
 
@@ -573,6 +571,202 @@ def fetch_osm_layer(
 
     gdf.to_file(cache_path, driver="GPKG")
     return gdf
+
+
+def download_hotosm_gpkg(
+    category: str,
+    *,
+    output_dir: Path | str | None = None,
+    url: str | None = None,
+    overwrite: bool = False,
+    timeout: int = 300,
+) -> Path:
+    """Descarga un ZIP GeoPackage de HDX HOTOSM Ecuador con escritura atómica ``.part``."""
+    if category not in OSM_CATEGORIES:
+        valid = ", ".join(OSM_CATEGORIES)
+        raise ValueError(f"Categoría OSM no soportada: '{category}'. Opciones: {valid}.")
+    download_url = url or HOTOSM_ECU_URLS[category]
+
+    out_dir = Path(output_dir) if output_dir is not None else _default_output_dir()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    target_name = Path(download_url).name or f"hotosm_ecu_{category}_osm_gpkg.zip"
+    dest = out_dir / target_name
+    if dest.exists() and not overwrite:
+        return dest
+
+    part_path = dest.with_suffix(dest.suffix + ".part")
+    headers = {"User-Agent": OVERPASS_HEADERS["User-Agent"]}
+    try:
+        with requests.get(download_url, stream=True, headers=headers, timeout=timeout) as resp:
+            resp.raise_for_status()
+            with part_path.open("wb") as fh:
+                for chunk in resp.iter_content(chunk_size=1024 * 1024):
+                    if chunk:
+                        fh.write(chunk)
+        part_path.replace(dest)
+    except Exception:
+        part_path.unlink(missing_ok=True)
+        raise
+    return dest
+
+
+def _normalize_hotosm_id(raw_id: Any, geom_type: str, fallback_idx: int) -> tuple[str, str]:
+    """Devuelve ``(osm_id, osm_type)`` consistente con el esquema OSM."""
+    default_type = "node" if "Point" in geom_type else "way"
+    if raw_id is None or (isinstance(raw_id, float) and np.isnan(raw_id)):
+        return f"{default_type}/{fallback_idx}", default_type
+    text = str(raw_id).strip()
+    if "/" in text:
+        osm_type, _, _ = text.partition("/")
+        return text, osm_type
+    return f"{default_type}/{text}", default_type
+
+
+def fetch_hotosm_layer(
+    aoi: AOILike,
+    category: str,
+    *,
+    output_dir: Path | str | None = None,
+    url: str | None = None,
+    overwrite: bool = False,
+    timeout: int = 300,
+) -> gpd.GeoDataFrame:
+    """Descarga y recorta una capa OSM de HDX HOTOSM Ecuador (GeoPackage ZIP).
+
+    Evita timeouts y límites de Overpass en provincias completas. Reutiliza la
+    caché ``osm_{category}.gpkg`` en ``output_dir`` (mismo esquema que
+    ``fetch_osm_layer``) salvo que ``overwrite=True``.
+    """
+    if category not in OSM_CATEGORIES:
+        valid = ", ".join(OSM_CATEGORIES)
+        raise ValueError(f"Categoría OSM no soportada: '{category}'. Opciones: {valid}.")
+
+    geom_4326, bbox = normalize_aoi(aoi, target_crs=CRS_STORAGE)
+    out_dir = Path(output_dir) if output_dir is not None else _default_output_dir()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    cache_path = out_dir / f"osm_{category}.gpkg"
+
+    if cache_path.exists() and not overwrite:
+        gdf = gpd.read_file(cache_path)
+        if gdf.empty:
+            return _empty_osm_gdf()
+        if gdf.crs is None:
+            gdf = gdf.set_crs(CRS_STORAGE)
+        elif str(gdf.crs) != CRS_STORAGE:
+            gdf = gdf.to_crs(CRS_STORAGE)
+        return gdf
+
+    zip_path = download_hotosm_gpkg(
+        category,
+        output_dir=out_dir,
+        url=url,
+        overwrite=overwrite,
+        timeout=timeout,
+    )
+    with tempfile.TemporaryDirectory(prefix="atlas_hotosm_") as tmpdir:
+        with zipfile.ZipFile(zip_path) as zf:
+            member = next((n for n in zf.namelist() if n.endswith(".gpkg")), None)
+            if member is None:
+                raise ValueError(f"{zip_path.name} no contiene un archivo GeoPackage (.gpkg).")
+            extracted = Path(zf.extract(member, path=tmpdir))
+
+        layers = [name for name, _ in pyogrio.list_layers(extracted)]
+        if not layers:
+            raise ValueError(f"{zip_path.name} no contiene capas legibles.")
+
+        parts: list[gpd.GeoDataFrame] = []
+        for lyr in layers:
+            raw = pyogrio.read_dataframe(extracted, layer=lyr, bbox=bbox)
+            if raw.empty:
+                continue
+            if raw.crs is None:
+                raw = raw.set_crs(CRS_STORAGE)
+            elif str(raw.crs) != CRS_STORAGE:
+                raw = raw.to_crs(CRS_STORAGE)
+            parts.append(raw)
+
+    if not parts:
+        result = _empty_osm_gdf()
+        result.to_file(cache_path, driver="GPKG")
+        return result
+
+    raw_all = gpd.GeoDataFrame(
+        pd.concat(parts, ignore_index=True),
+        geometry="geometry",
+        crs=CRS_STORAGE,
+    )
+    raw_all = raw_all[raw_all.geometry.notna() & ~raw_all.geometry.is_empty].copy()
+    if raw_all.empty:
+        result = _empty_osm_gdf()
+        result.to_file(cache_path, driver="GPKG")
+        return result
+
+    if category == "roads":
+        if "highway" in raw_all.columns:
+            raw_all = raw_all.loc[raw_all["highway"].isin(OSM_ROAD_HIGHWAYS)].copy()
+        is_line = raw_all.geometry.geom_type.isin(["LineString", "MultiLineString"])
+        raw_all = raw_all.loc[is_line].copy()
+        subtypes = (
+            raw_all["highway"].where(raw_all["highway"].notna(), None)
+            if "highway" in raw_all.columns
+            else pd.Series([None] * len(raw_all), index=raw_all.index)
+        )
+        geoms = raw_all.geometry
+    else:
+        amenity_s = (
+            raw_all["amenity"]
+            if "amenity" in raw_all.columns
+            else pd.Series([None] * len(raw_all), index=raw_all.index)
+        )
+        healthcare_s = (
+            raw_all["healthcare"]
+            if "healthcare" in raw_all.columns
+            else pd.Series([None] * len(raw_all), index=raw_all.index)
+        )
+        subtypes = amenity_s.where(amenity_s.notna(), healthcare_s)
+        geoms = raw_all.geometry.copy()
+        non_point = geoms.geom_type != "Point"
+        if non_point.any():
+            geoms.loc[non_point] = (
+                geoms.loc[non_point].to_crs(CRS_METRIC).centroid.to_crs(CRS_STORAGE)
+            )
+
+    if raw_all.empty:
+        result = _empty_osm_gdf()
+        result.to_file(cache_path, driver="GPKG")
+        return result
+
+    id_col = "osm_id" if "osm_id" in raw_all.columns else ("id" if "id" in raw_all.columns else None)
+    raw_ids = raw_all[id_col].tolist() if id_col else [None] * len(raw_all)
+    norm_ids = [
+        _normalize_hotosm_id(rid, gtype, idx)
+        for idx, (rid, gtype) in enumerate(zip(raw_ids, raw_all.geometry.geom_type.tolist()))
+    ]
+    names = (
+        raw_all["name"].where(raw_all["name"].notna(), None)
+        if "name" in raw_all.columns
+        else pd.Series([None] * len(raw_all), index=raw_all.index)
+    )
+
+    result = gpd.GeoDataFrame(
+        {
+            "osm_id": [pair[0] for pair in norm_ids],
+            "osm_type": [pair[1] for pair in norm_ids],
+            "category": category,
+            "name": names.tolist(),
+            "subtype": [None if pd.isna(v) else str(v) for v in subtypes.tolist()],
+        },
+        geometry=geoms.reset_index(drop=True),
+        crs=CRS_STORAGE,
+    ).drop_duplicates(subset=["osm_id"]).reset_index(drop=True)
+
+    aoi_gdf = gpd.GeoDataFrame(geometry=[geom_4326], crs=CRS_STORAGE)
+    result = gpd.clip(result, aoi_gdf).reset_index(drop=True)
+    if result.empty:
+        result = _empty_osm_gdf()
+
+    result.to_file(cache_path, driver="GPKG")
+    return result
 
 
 def load_osm_from_file(
@@ -798,7 +992,7 @@ def _open_worldcover_in_metric_crs(
     worldcover_path: Path | str,
     stack: contextlib.ExitStack,
 ) -> rasterio.io.DatasetReader:
-    """Devuelve un dataset abierto de WorldCover en ``CRS_METRIC`` (en memoria si reproyecta)."""
+    """Devuelve un dataset abierto de WorldCover en ``CRS_METRIC`` (usa disco temporal si reproyecta)."""
     target_crs = CRS.from_string(CRS_METRIC)
     src = stack.enter_context(rasterio.open(Path(worldcover_path)))
     if src.crs is None:
@@ -822,10 +1016,13 @@ def _open_worldcover_in_metric_crs(
             "width": width,
             "height": height,
             "count": 1,
+            "compress": "deflate",
+            "tiled": True,
         }
     )
-    memfile = stack.enter_context(MemoryFile())
-    with memfile.open(**meta) as dst:
+    tmpdir = stack.enter_context(tempfile.TemporaryDirectory(prefix="atlas_wc_"))
+    tmp_path = Path(tmpdir) / "worldcover_metric.tif"
+    with rasterio.open(tmp_path, "w", **meta) as dst:
         reproject(
             source=rasterio.band(src, 1),
             destination=rasterio.band(dst, 1),
@@ -837,7 +1034,7 @@ def _open_worldcover_in_metric_crs(
             dst_nodata=src.nodata,
             resampling=Resampling.nearest,
         )
-    return stack.enter_context(memfile.open())
+    return stack.enter_context(rasterio.open(tmp_path))
 
 
 def summarize_cropland_area_ha(
@@ -934,10 +1131,12 @@ def summarize_exposure_by_zone(
 __all__ = [
     "CRS_METRIC",
     "CRS_STORAGE",
+    "HOTOSM_ECU_URLS",
     "MANABI_BBOX",
     "OSM_CATEGORIES",
     "OSM_ROAD_HIGHWAYS",
     "OVERPASS_API_URL",
+    "OVERPASS_HEADERS",
     "PLANETARY_COMPUTER_STAC_URL",
     "PROCESSED_DIR",
     "RAW_DIR",
@@ -955,9 +1154,11 @@ __all__ = [
     "WORLDPOP_YEAR",
     "build_overpass_query",
     "clip_raster_to_aoi",
+    "download_hotosm_gpkg",
     "download_worldcover",
     "download_worldpop",
     "extract_cropland_mask",
+    "fetch_hotosm_layer",
     "fetch_osm_layer",
     "get_data_dir",
     "get_processed_dir",

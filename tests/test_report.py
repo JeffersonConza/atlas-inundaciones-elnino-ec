@@ -1,0 +1,287 @@
+"""Pruebas offline para ``atlas.report`` (T-16, contrato ``D-009``)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import geopandas as gpd
+import numpy as np
+import pandas as pd
+import pytest
+from shapely.geometry import box
+
+from atlas import config, report
+
+
+def _sample_metadata(*, sintetico: bool = False) -> report.ReportMetadata:
+    return report.ReportMetadata(
+        provincia="Manabí",
+        fecha_inicio="2026-08-29",
+        fecha_corte="2026-12-21",
+        fuente_inundacion="Copernicus GFM",
+        n_escenas=14,
+        fuentes_exposicion={
+            "poblacion": "WorldPop R2025A 2026 100m constrained",
+            "osm": "Overpass 2026-12-21",
+            "cultivos": "ESA WorldCover 2021",
+        },
+        nota_validacion="EMSR936 (Milagro): F1=0,82, IoU=0,70 (ejemplo).",
+        sintetico=sintetico,
+    )
+
+
+def _sample_impact_gdf(*, zero_flood: bool = False) -> gpd.GeoDataFrame:
+    rows = [
+        {
+            "parroquia_codigo": "EC130101",
+            "parroquia": "Portoviejo",
+            "canton_codigo": "EC1301",
+            "canton": "Portoviejo",
+            "provincia_codigo": "EC13",
+            "provincia": "Manabí",
+            "area_km2": 100.0,
+            "area_inundada_km2": 0.0 if zero_flood else 10.0,
+            "pct_inundada": 0.0 if zero_flood else 10.0,
+            "pct_area_observada": 35.0,  # cobertura baja (<50 %)
+            "n_observaciones": 8,
+            "cobertura_baja": True,
+            "poblacion_total": 10000.0,
+            "poblacion_expuesta": 0.0 if zero_flood else 1500.0,
+            "pct_poblacion_expuesta": 0.0 if zero_flood else 15.0,
+            "escuelas_total": 10,
+            "escuelas_expuestas": 0 if zero_flood else 2,
+            "salud_total": 4,
+            "salud_expuestos": 0 if zero_flood else 1,
+            "vias_total_km": 120.0,
+            "vias_expuestas_km": 0.0 if zero_flood else 18.5,
+            "cultivos_total_ha": 2000.0,
+            "cultivos_expuestos_ha": 0.0 if zero_flood else 300.0,
+            "geometry": box(-80.50, -1.10, -80.40, -1.00),
+        },
+        {
+            "parroquia_codigo": "EC130102",
+            "parroquia": "Crucita",
+            "canton_codigo": "EC1301",
+            "canton": "Portoviejo",
+            "provincia_codigo": "EC13",
+            "provincia": "Manabí",
+            "area_km2": 300.0,
+            "area_inundada_km2": 0.0 if zero_flood else 30.0,
+            "pct_inundada": 0.0 if zero_flood else 10.0,
+            "pct_area_observada": 95.0,
+            "n_observaciones": 12,
+            "cobertura_baja": False,
+            "poblacion_total": 2000.0,
+            "poblacion_expuesta": 0.0 if zero_flood else 100.0,
+            "pct_poblacion_expuesta": 0.0 if zero_flood else 5.0,
+            "escuelas_total": 0,  # denominador 0 → NaN en pct
+            "escuelas_expuestas": 0,
+            "salud_total": 1,
+            "salud_expuestos": 0,
+            "vias_total_km": 80.0,
+            "vias_expuestas_km": 0.0 if zero_flood else 4.0,
+            "cultivos_total_ha": 1000.0,
+            "cultivos_expuestos_ha": 0.0 if zero_flood else 50.0,
+            "geometry": box(-80.60, -1.00, -80.48, -0.82),
+        },
+        {
+            "parroquia_codigo": "EC130201",
+            "parroquia": "Manta",
+            "canton_codigo": "EC1302",
+            "canton": "Manta",
+            "provincia_codigo": "EC13",
+            "provincia": "Manabí",
+            "area_km2": 50.0,
+            "area_inundada_km2": 0.0 if zero_flood else 2.5,
+            "pct_inundada": 0.0 if zero_flood else 5.0,
+            "pct_area_observada": 60.0,
+            "n_observaciones": 10,
+            "cobertura_baja": False,
+            "poblacion_total": 0.0,  # prueba denominador 0 → NaN en pct_poblacion_expuesta
+            "poblacion_expuesta": 0.0,
+            "pct_poblacion_expuesta": float("nan"),
+            "escuelas_total": 5,
+            "escuelas_expuestas": 0,
+            "salud_total": 2,
+            "salud_expuestos": 0,
+            "vias_total_km": 50.0,
+            "vias_expuestas_km": 0.0 if zero_flood else 1.2,
+            "cultivos_total_ha": 100.0,
+            "cultivos_expuestos_ha": 0.0,
+            "geometry": box(-80.78, -1.02, -80.68, -0.92),
+        },
+    ]
+    return gpd.GeoDataFrame(rows, crs=config.CRS_STORAGE)
+
+
+def _sample_flood_gdf() -> gpd.GeoDataFrame:
+    return gpd.GeoDataFrame(
+        {"tipo": ["inundacion_max"]},
+        geometry=[box(-80.48, -1.07, -80.43, -1.02)],
+        crs=config.CRS_STORAGE,
+    )
+
+
+def test_validate_impact_table_errors() -> None:
+    gdf = _sample_impact_gdf()
+    report.validate_impact_table(gdf)
+
+    with pytest.raises(ValueError, match="Faltan columnas"):
+        report.validate_impact_table(gdf.drop(columns=["cobertura_baja"]))
+
+    bad_neg = gdf.copy()
+    bad_neg.loc[0, "area_inundada_km2"] = -1.0
+    with pytest.raises(ValueError, match="negativos"):
+        report.validate_impact_table(bad_neg)
+
+    bad_pct = gdf.copy()
+    bad_pct.loc[0, "pct_inundada"] = 105.0
+    with pytest.raises(ValueError, match="mayores a 100"):
+        report.validate_impact_table(bad_pct)
+
+
+def test_metadata_validation_and_roundtrip(tmp_path: Path) -> None:
+    meta = _sample_metadata()
+    meta_path = tmp_path / "manabi_impacto_meta.json"
+    meta_path.write_text(json.dumps(meta.to_dict(), ensure_ascii=False), encoding="utf-8")
+
+    loaded = report.ReportMetadata.from_json(meta_path)
+    assert loaded.provincia == "Manabí"
+    assert loaded.version_esquema == "1.0"
+    assert loaded.aviso == config.DISCLAIMER
+    assert len(loaded.limitaciones) == 4
+    assert any("cultivos permanentes" in item for item in loaded.limitaciones)
+
+    with pytest.raises(ValueError, match="aviso obligatorio"):
+        report.ReportMetadata(
+            provincia="Manabí",
+            fecha_inicio="2026-08-29",
+            fecha_corte="2026-12-21",
+            aviso="Aviso incorrecto",
+        )
+
+    # Si un JSON antiguo trae solo las 3 limitaciones base, from_json agrega la de cultivos
+    legacy = meta.to_dict()
+    legacy["limitaciones"] = list(report.DEFAULT_LIMITATIONS[:3])
+    legacy_path = tmp_path / "legacy_meta.json"
+    legacy_path.write_text(json.dumps(legacy, ensure_ascii=False), encoding="utf-8")
+    loaded_legacy = report.ReportMetadata.from_json(legacy_path)
+    assert len(loaded_legacy.limitaciones) == 4
+    assert report.CROPLAND_LIMITATION in loaded_legacy.limitaciones
+
+
+def test_summarize_by_canton_recomputes_weighted_percentages() -> None:
+    gdf = _sample_impact_gdf()
+    cantones = report.summarize_by_canton(gdf)
+
+    assert list(cantones["canton"]) == ["Portoviejo", "Manta"]
+    pv = cantones.loc[cantones["canton"] == "Portoviejo"].iloc[0]
+    assert pv["n_parroquias"] == 2
+    assert pv["n_parroquias_cobertura_baja"] == 1
+    assert pv["area_km2"] == pytest.approx(400.0)
+    assert pv["area_inundada_km2"] == pytest.approx(40.0)
+    assert pv["pct_inundada"] == pytest.approx(10.0)
+    # Ponderada: (1500 + 100) / (10000 + 2000) = 13.333...%, NO promedio simple (15 + 5)/2 = 10%
+    assert pv["pct_poblacion_expuesta"] == pytest.approx(100.0 * 1600.0 / 12000.0)
+    # Área observada ponderada: (100*0.35 + 300*0.95) / 400 = 80%
+    assert pv["pct_area_observada"] == pytest.approx(80.0)
+    assert not bool(pv["cobertura_baja"])
+    assert pv["escuelas_expuestas"] == 2
+    assert pv["salud_expuestos"] == 1
+    assert pv["vias_expuestas_km"] == pytest.approx(22.5)
+    assert pv["cultivos_expuestos_ha"] == pytest.approx(350.0)
+
+    mt = cantones.loc[cantones["canton"] == "Manta"].iloc[0]
+    assert np.isnan(mt["pct_poblacion_expuesta"])
+
+
+def test_export_summary_tables_and_disclaimer(tmp_path: Path) -> None:
+    gdf = _sample_impact_gdf()
+    meta = _sample_metadata()
+    paths = report.export_summary_tables(gdf, tmp_path, meta)
+
+    assert paths["parroquias_csv"].exists()
+    assert paths["cantones_csv"].exists()
+    assert paths["resumen_md"].exists()
+
+    md = paths["resumen_md"].read_text(encoding="utf-8")
+    assert config.DISCLAIMER in md
+    assert meta.fecha_inicio in md
+    assert meta.fecha_corte in md
+    assert "Cultivos anuales (ha, WorldCover clase 40)" in md
+    assert "cifras probablemente subestimadas" in md
+    for item in meta.limitaciones:
+        assert item in md
+
+
+def test_synthetic_guard_blocks_publishable_output(tmp_path: Path) -> None:
+    gdf = _sample_impact_gdf()
+    meta = _sample_metadata(sintetico=True)
+
+    with pytest.raises(ValueError, match="sintetico=True"):
+        report.export_summary_tables(gdf, tmp_path, meta)
+
+    with pytest.raises(ValueError, match="sintetico=True"):
+        report.render_canton_card("Portoviejo", gdf, meta, tmp_path / "pv.png")
+
+    with pytest.raises(ValueError, match="sintetico=True"):
+        report.generate_all_canton_cards(gdf, meta, tmp_path)
+
+    # Con allow_synthetic=True sí genera borrador marcado
+    out = report.render_canton_card(
+        "Portoviejo",
+        gdf,
+        meta,
+        tmp_path / "pv_borrador.png",
+        flood_gdf=_sample_flood_gdf(),
+        allow_synthetic=True,
+    )
+    assert out.exists() and out.stat().st_size > 10_000
+
+
+def test_render_and_generate_cards_png_pdf_and_zero_flood(tmp_path: Path) -> None:
+    gdf = _sample_impact_gdf()
+    meta = _sample_metadata()
+    paths = report.generate_all_canton_cards(
+        gdf,
+        meta,
+        tmp_path / "fichas",
+        formats=("png", "pdf"),
+        flood_gdf=_sample_flood_gdf(),
+        dpi=120,
+    )
+    assert len(paths) == 4
+    for p in paths:
+        assert p.exists() and p.stat().st_size > 5_000
+
+    # Caso borde: 0 % inundación en todo el cantón
+    zero_out = report.render_canton_card(
+        "Portoviejo",
+        _sample_impact_gdf(zero_flood=True),
+        meta,
+        tmp_path / "zero.png",
+        dpi=100,
+    )
+    assert zero_out.exists() and zero_out.stat().st_size > 5_000
+
+    with pytest.raises(ValueError, match="Cantón no encontrado"):
+        report.render_canton_card("Inexistente", gdf, meta, tmp_path / "no.png")
+
+
+def test_load_impact_package_two_layers(tmp_path: Path) -> None:
+    gdf = _sample_impact_gdf()
+    flood_gdf = _sample_flood_gdf()
+    meta = _sample_metadata()
+
+    gpkg_path = tmp_path / "manabi_impacto_parroquias.gpkg"
+    gdf.to_file(gpkg_path, layer=report.GPKG_LAYER_PARROQUIAS, driver="GPKG")
+    flood_gdf.to_file(gpkg_path, layer=report.GPKG_LAYER_FLOOD, driver="GPKG")
+    (tmp_path / "manabi_impacto_meta.json").write_text(
+        json.dumps(meta.to_dict(), ensure_ascii=False), encoding="utf-8"
+    )
+
+    loaded_p, loaded_f, loaded_m = report.load_impact_package(tmp_path)
+    assert len(loaded_p) == 3
+    assert loaded_f is not None and len(loaded_f) == 1
+    assert loaded_m.n_escenas == 14
