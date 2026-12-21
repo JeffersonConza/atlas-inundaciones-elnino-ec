@@ -1,19 +1,25 @@
 """Impacto por parroquia: inundación × exposición (T-15), con el contrato ``D-009``.
 
-Por ahora solo contiene el escritor del paquete D-009 y un generador de datos
-**sintéticos** para desarrollar ``atlas.report`` sin esperar a GFM (T-13).
-El cálculo real (fracción inundada por píxel de población) se agrega con T-13.
+- ``compute_impact``: motor real. Recibe la extensión inundada (polígonos; de GFM
+  en T-13 o de EMSR para pruebas), el área observada y la exposición, y devuelve
+  la tabla D-009 de las 75 parroquias + la capa ``inundacion_max``.
+- ``write_package``: escribe CSV + GPKG (2 capas) + JSON.
+- ``synthetic_package``: datos **inventados** para desarrollar ``atlas.report``.
 """
 
 from __future__ import annotations
 
 import json
+import math
 from datetime import date, datetime, timezone
 from pathlib import Path
 
 import geopandas as gpd
 import numpy as np
 import pandas as pd
+import rasterio
+from rasterio import features, windows
+from shapely.geometry.base import BaseGeometry
 
 from atlas import config
 
@@ -185,3 +191,168 @@ def write_synthetic_example(exposure_csv: Path | str, seed: int = 42) -> dict[st
         "nota_validacion": "Datos de prueba: sin validación.",
     }
     return write_package(table, flood, meta, config.get_processed_dir("ejemplo"))
+
+
+# ---------------------------------------------------------------------------
+# Motor real (T-15)
+# ---------------------------------------------------------------------------
+
+# Columnas de la línea base de exposición de ``agy`` (manabi_exposicion_base.csv)
+BASELINE_COLUMNS = {
+    "population": "poblacion_total",
+    "schools_count": "escuelas_total",
+    "health_count": "salud_total",
+    "roads_km": "vias_total_km",
+    "cropland_ha": "cultivos_total_ha",
+}
+
+
+def _union(gdf: gpd.GeoDataFrame | None, crs: str) -> BaseGeometry | None:
+    if gdf is None or gdf.empty:
+        return None
+    geom = gdf.to_crs(crs).geometry.make_valid().union_all()
+    return None if geom.is_empty else geom
+
+
+def flood_pieces(
+    parroquias: gpd.GeoDataFrame,
+    flood: gpd.GeoDataFrame,
+    permanent_water: gpd.GeoDataFrame | None = None,
+) -> gpd.GeoDataFrame:
+    """Inundación (menos agua permanente) recortada por parroquia, en ``CRS_METRIC``.
+
+    Devuelve una fila por parroquia con inundación (``parroquia_codigo``, geometry).
+    """
+    union = _union(flood, config.CRS_METRIC)
+    if union is None:
+        return gpd.GeoDataFrame({"parroquia_codigo": []}, geometry=[], crs=config.CRS_METRIC)
+    water = _union(permanent_water, config.CRS_METRIC)
+    if water is not None:
+        union = union.difference(water)
+    parr = parroquias[["parroquia_codigo", "geometry"]].to_crs(config.CRS_METRIC)
+    parr = parr[parr.intersects(union)]
+    pieces = parr.assign(geometry=parr.geometry.intersection(union))
+    pieces = pieces[~pieces.geometry.is_empty & (pieces.area > 0)]
+    return gpd.GeoDataFrame(pieces.reset_index(drop=True), geometry="geometry", crs=config.CRS_METRIC)
+
+
+def population_exposed(
+    population_raster: Path | str,
+    pieces: gpd.GeoDataFrame,
+    factor: int = 10,
+) -> pd.Series:
+    """Población expuesta por parroquia = Σ población_píxel × fracción inundada del píxel.
+
+    La fracción se obtiene rasterizando la inundación a una malla ``factor`` veces
+    más fina dentro de cada píxel; así los polígonos menores a un píxel (100 m)
+    aportan su parte proporcional en vez de 0.
+    """
+    out = pd.Series(0.0, index=pieces["parroquia_codigo"], name="poblacion_expuesta", dtype=float)
+    if pieces.empty:
+        return out
+    with rasterio.open(population_raster) as src:
+        geoms = pieces.to_crs(src.crs)
+        for code, geom in zip(geoms["parroquia_codigo"], geoms.geometry):
+            win = windows.from_bounds(*geom.bounds, transform=src.transform)
+            col0, row0 = math.floor(win.col_off), math.floor(win.row_off)
+            col1 = math.ceil(win.col_off + win.width)
+            row1 = math.ceil(win.row_off + win.height)
+            col0, row0 = max(col0, 0), max(row0, 0)
+            col1, row1 = min(col1, src.width), min(row1, src.height)
+            if col1 <= col0 or row1 <= row0:
+                continue
+            win = windows.Window(col0, row0, col1 - col0, row1 - row0)
+            pop = src.read(1, window=win, masked=True).filled(0).astype("float64")
+            pop[~np.isfinite(pop) | (pop < 0)] = 0.0
+            h, w = pop.shape
+            fine_transform = src.window_transform(win) @ rasterio.Affine.scale(1 / factor)
+            mask = features.rasterize(
+                [(geom, 1)], out_shape=(h * factor, w * factor), transform=fine_transform,
+                fill=0, dtype="uint8",
+            )
+            frac = mask.reshape(h, factor, w, factor).mean(axis=(1, 3))
+            out.loc[code] += float((pop * frac).sum())
+    return out
+
+
+def observed_pct(parroquias: gpd.GeoDataFrame, observed: gpd.GeoDataFrame | None) -> pd.Series:
+    """% del área de cada parroquia efectivamente observada (100 si no se indica)."""
+    idx = parroquias["parroquia_codigo"].to_numpy()
+    obs = _union(observed, config.CRS_METRIC)
+    if obs is None:
+        return pd.Series(100.0 if observed is None else 0.0, index=idx)
+    parr = parroquias.to_crs(config.CRS_METRIC)
+    inter = parr.geometry.intersection(obs).area.to_numpy()
+    return pd.Series(np.clip(100.0 * inter / parr.area.to_numpy(), 0, 100), index=idx)
+
+
+def compute_impact(
+    parroquias: gpd.GeoDataFrame,
+    flood: gpd.GeoDataFrame,
+    baseline: pd.DataFrame,
+    *,
+    population_raster: Path | str,
+    worldcover_raster: Path | str | None = None,
+    schools: gpd.GeoDataFrame | None = None,
+    health: gpd.GeoDataFrame | None = None,
+    roads: gpd.GeoDataFrame | None = None,
+    observed: gpd.GeoDataFrame | None = None,
+    permanent_water: gpd.GeoDataFrame | None = None,
+    n_observaciones: int | pd.Series = 0,
+) -> tuple[gpd.GeoDataFrame, gpd.GeoDataFrame]:
+    """Tabla D-009 (todas las parroquias) y capa ``inundacion_max`` disuelta.
+
+    ``baseline`` es la línea base de exposición (totales por parroquia, de ``agy``).
+    ``observed`` es el área que el sensor pudo observar (p. ej. huella GFM menos la
+    máscara de exclusión); si es ``None`` se asume 100 % observada.
+    """
+    from atlas import exposure
+
+    base = parroquias.merge(
+        baseline[["parroquia_codigo", *BASELINE_COLUMNS]].rename(columns=BASELINE_COLUMNS),
+        on="parroquia_codigo", how="left",
+    )
+    for col in BASELINE_COLUMNS.values():
+        base[col] = base[col].fillna(0.0)
+
+    pieces = flood_pieces(parroquias, flood, permanent_water)
+    table = base[BASE_COLUMNS + list(BASELINE_COLUMNS.values()) + ["geometry"]].copy()
+    table = table.set_index("parroquia_codigo", drop=False)
+
+    area_inund = pieces.set_index("parroquia_codigo").area / 1e6
+    table["area_inundada_km2"] = area_inund.reindex(table.index).fillna(0.0)
+    table["pct_area_observada"] = observed_pct(parroquias, observed).reindex(table.index)
+    table["n_observaciones"] = (
+        n_observaciones.reindex(table.index).fillna(0) if isinstance(n_observaciones, pd.Series) else n_observaciones
+    )
+    table["poblacion_expuesta"] = population_exposed(population_raster, pieces).reindex(table.index).fillna(0.0)
+
+    pieces_4326 = pieces.to_crs(config.CRS_STORAGE)
+    if not pieces.empty and any(x is not None for x in (schools, health, roads)):
+        osm = exposure.summarize_osm_exposure(
+            pieces_4326, schools=schools, health=health, roads=roads, id_col="parroquia_codigo"
+        ).reindex(table.index).fillna(0)
+    else:
+        osm = pd.DataFrame(0, index=table.index, columns=["schools_count", "health_count", "roads_km"])
+    table["escuelas_expuestas"] = osm["schools_count"]
+    table["salud_expuestos"] = osm["health_count"]
+    table["vias_expuestas_km"] = osm["roads_km"].astype(float)
+
+    if worldcover_raster is not None and not pieces.empty:
+        crop = exposure.summarize_cropland_area_ha(worldcover_raster, pieces_4326, id_col="parroquia_codigo")
+        table["cultivos_expuestos_ha"] = crop.reindex(table.index).fillna(0.0).astype(float)
+    else:
+        table["cultivos_expuestos_ha"] = 0.0
+
+    # Coherencia: lo expuesto no puede superar el total (bordes de píxel / conteos)
+    for exp_col, tot_col in [
+        ("poblacion_expuesta", "poblacion_total"), ("escuelas_expuestas", "escuelas_total"),
+        ("salud_expuestos", "salud_total"), ("vias_expuestas_km", "vias_total_km"),
+        ("cultivos_expuestos_ha", "cultivos_total_ha"),
+    ]:
+        table[exp_col] = np.minimum(table[exp_col].astype(float), table[tot_col].astype(float))
+
+    union = _union(pieces, config.CRS_METRIC)
+    flood_layer = gpd.GeoDataFrame(geometry=[union] if union is not None else [], crs=config.CRS_METRIC)
+    table = gpd.GeoDataFrame(table.reset_index(drop=True), geometry="geometry", crs=parroquias.crs)
+    return finalize_table(table), flood_layer.to_crs(config.CRS_STORAGE)

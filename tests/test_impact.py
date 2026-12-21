@@ -56,3 +56,74 @@ def test_synthetic_package_respects_contract(tmp_path):
 def test_missing_column_raises():
     with pytest.raises(KeyError):
         impact.finalize_table(pd.DataFrame({"parroquia_codigo": ["x"]}))
+
+
+# --- motor real ---------------------------------------------------------------
+import rasterio
+from rasterio.transform import from_origin
+
+PX = 0.001  # tamaño de píxel (°)
+X0R, Y0R = -80.50, -1.00
+
+
+def _pop_raster(tmp_path, value=100.0, n=10):
+    path = tmp_path / "pop.tif"
+    with rasterio.open(
+        path, "w", driver="GTiff", height=n, width=n, count=1, dtype="float32",
+        crs="EPSG:4326", transform=from_origin(X0R, Y0R, PX, PX), nodata=-99999.0,
+    ) as dst:
+        dst.write(np.full((1, n, n), value, dtype="float32"))
+    return path
+
+
+def _pieces(*geoms):
+    return gpd.GeoDataFrame(
+        {"parroquia_codigo": [f"P{i}" for i in range(len(geoms))]}, geometry=list(geoms), crs="EPSG:4326"
+    ).to_crs(config.CRS_METRIC)
+
+
+def test_population_exposed_half_pixel(tmp_path):
+    half = box(X0R, Y0R - PX, X0R + PX / 2, Y0R)  # medio píxel
+    out = impact.population_exposed(_pop_raster(tmp_path), _pieces(half))
+    assert out["P0"] == pytest.approx(50.0, rel=0.05)
+
+
+def test_population_exposed_subpixel_is_not_zero(tmp_path):
+    quarter = box(X0R + 3.2 * PX, Y0R - 3.7 * PX, X0R + 3.7 * PX, Y0R - 3.2 * PX)  # 0,25 píxel, sin centro
+    out = impact.population_exposed(_pop_raster(tmp_path), _pieces(quarter))
+    assert out["P0"] == pytest.approx(25.0, rel=0.15)
+
+
+def test_population_exposed_full_block(tmp_path):
+    block = box(X0R + 2 * PX, Y0R - 5 * PX, X0R + 5 * PX, Y0R - 2 * PX)  # 3×3 píxeles
+    out = impact.population_exposed(_pop_raster(tmp_path), _pieces(block))
+    assert out["P0"] == pytest.approx(900.0, rel=0.02)
+
+
+def test_compute_impact_contract(tmp_path):
+    parr = _parroquias()
+    baseline = _exposure()
+    flood = gpd.GeoDataFrame(geometry=[box(-80.49, -1.09, -80.46, -1.06)], crs="EPSG:4326")  # solo en P0
+    observed = gpd.GeoDataFrame(geometry=[box(-80.6, -1.2, -80.3, -0.9)], crs="EPSG:4326")  # P0 y P1, no P2
+    table, flood_layer = impact.compute_impact(
+        parr, flood, baseline, population_raster=_pop_raster(tmp_path, n=200),
+        observed=observed, n_observaciones=12,
+    )
+    t = table.set_index("parroquia_codigo")
+    assert list(table.columns) == impact.BASE_COLUMNS + impact.METRIC_COLUMNS + ["geometry"]
+    assert len(table) == 3
+    assert t.loc["EC130150", "area_inundada_km2"] > 0
+    assert t.loc["EC130151", "area_inundada_km2"] == 0
+    assert t.loc["EC130250", "pct_area_observada"] == pytest.approx(0, abs=1e-6)
+    assert bool(t.loc["EC130250", "cobertura_baja"]) is True
+    assert t.loc["EC130150", "pct_area_observada"] == pytest.approx(100, rel=1e-6)
+    assert (t["poblacion_expuesta"] <= t["poblacion_total"] + 1e-9).all()
+    assert len(flood_layer) == 1 and flood_layer.crs.to_string() == "EPSG:4326"
+
+
+def test_compute_impact_without_flood(tmp_path):
+    empty = gpd.GeoDataFrame(geometry=[], crs="EPSG:4326")
+    table, flood_layer = impact.compute_impact(
+        _parroquias(), empty, _exposure(), population_raster=_pop_raster(tmp_path)
+    )
+    assert (table["area_inundada_km2"] == 0).all() and flood_layer.empty
