@@ -3,8 +3,8 @@
 Formato: contexto → decisión → consecuencias. Estado: ABIERTA / CERRADA.
 
 ### `D-001` — Repositorio privado hasta validar; aviso de no oficialidad
-- **Estado:** CERRADA (usuario, 2026-12-20)
-- **Decisión:** el repositorio se crea **privado** y se hace público cuando la ficha de Manabí esté validada contra EMSR939. Todo producto lleva el aviso "Estimación satelital independiente, no es cifra oficial" y se envía a la SNGR antes de difundirse.
+- **Estado:** CERRADA (usuario, 2026-12-20; referencia de validación actualizada por `D-007`)
+- **Decisión:** el repositorio se crea **privado** y se hace público cuando la ficha de Manabí esté validada (ver `D-007`). Todo producto lleva el aviso "Estimación satelital independiente, no es cifra oficial" y se envía a la SNGR antes de difundirse.
 
 ### `D-002` — Alcance del MVP 1: piloto Manabí
 - **Estado:** CERRADA (usuario, 2026-12-20)
@@ -27,3 +27,8 @@ Formato: contexto → decisión → consecuencias. Estado: ABIERTA / CERRADA.
 ### `D-006` — Respaldo institucional
 - **Estado:** CERRADA (usuario, 2026-12-20)
 - **Decisión:** la entrega a GAD Manabí, SNGR y CIIFEN se hace con el respaldo del tutor/coautores del paper de eventos extremos, mediante oficio institucional.
+
+### `D-007` — Referencia de validación: EMSR936 (método) + EMSR939 (chequeo cualitativo)
+- **Estado:** CERRADA (usuario, 2026-12-21; reemplaza la referencia única EMSR939 de `D-001`/`D-002`)
+- **Contexto (`claude`, T-12):** EMSR939 cubre solo ~50 km² de San Vicente y su capa `observedEventA` (DEL, PlanetScope 2026-12-08) tiene **380 polígonos de deslizamiento (4,71 km²)** y solo **3 de inundación (1,16 km²)**, de una crecida súbita urbana; el monitoreo 2 se canceló por nubes. No sirve para validar inundación por radar (Sentinel-1/GFM). EMSR936 (Milagro, Guayas; crecida fluvial de nov 2026) tiene 2 delineaciones (DEL y DEL_MONIT01).
+- **Decisión:** validar el método GFM contra **EMSR936 (Milagro)**; usar los polígonos de inundación de **EMSR939** solo como chequeo cualitativo en Manabí. El piloto del atlas sigue siendo Manabí (`D-002`).

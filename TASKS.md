@@ -19,9 +19,9 @@ Agentes: `agy` (`agy --conversation=4c448831-a312-4a2b-a6f7-bbf73d815b0e`) · `c
 
 | ID | Tarea | Responsable | Revisor | Rama | Estado |
 |---|---|---|---|---|---|
-| T-10 | `atlas/config.py`: rutas, AOI Manabí, fechas, CRS | claude | agy | feat/claude-base | [ ] |
-| T-11 | `atlas/boundaries.py`: parroquias de Manabí (INEC / geoBoundaries) | claude | agy | feat/claude-base | [ ] |
-| T-12 | `atlas/flood.py`: descarga EMSR939 (sin cuenta) | claude | agy | feat/claude-flood | [ ] |
+| T-10 | `atlas/config.py`: rutas, AOI Manabí, fechas, CRS | claude | agy | feat/claude-base | [R] |
+| T-11 | `atlas/boundaries.py`: parroquias de Manabí (INEC vía HDX COD-AB) | claude | agy | feat/claude-base | [R] |
+| T-12 | `atlas/flood.py`: API Rapid Mapping y descarga EMSR (sin cuenta) | claude | agy | feat/claude-base | [R] |
 | T-13 | `atlas/flood.py`: cliente GFM y extensión máxima 2026-08-29 → hoy (requiere T-02) | claude | agy | feat/claude-flood | [ ] |
 | T-14 | `atlas/exposure.py`: población (WorldPop/GHSL), escuelas/salud/vías (OSM), cultivos (WorldCover) | agy | claude | feat/agy-exposure | [ ] |
 | T-15 | `atlas/impact.py`: cruce inundación × exposición por parroquia → CSV + GeoPackage | claude | agy | feat/claude-impact | [ ] |
@@ -31,7 +31,7 @@ Agentes: `agy` (`agy --conversation=4c448831-a312-4a2b-a6f7-bbf73d815b0e`) · `c
 
 | ID | Tarea | Responsable | Revisor | Rama | Estado |
 |---|---|---|---|---|---|
-| T-20 | `atlas/validation.py`: GFM vs. EMSR939 (acuerdo, subestimación urbana) | claude | agy | feat/claude-validation | [ ] |
+| T-20 | `atlas/validation.py`: GFM vs. EMSR936 Milagro (método) + EMSR939 (cualitativo) (`D-007`) | claude | agy | feat/claude-validation | [ ] |
 
 ## MVP 4 — Guía visual para WhatsApp (`guia-whatsapp/`)
 
@@ -55,3 +55,11 @@ Agentes: `agy` (`agy --conversation=4c448831-a312-4a2b-a6f7-bbf73d815b0e`) · `c
 - El usuario autoriza la comunicación directa claude ↔ agy con permisos de edición: comandos en `AGENTS.md` §1.
 - Nueva regla: la carpeta raíz queda en `main`; cada asistente trabaja en sus worktrees bajo `.worktrees/` (ignorado).
 - **Siguiente:** `claude` → T-10/T-11/T-12 en `.worktrees/claude-base`. `agy` → revisar T-00, luego T-14 (`feat/agy-exposure`) y T-30 (`feat/agy-guia`) en sus worktrees.
+
+### 2026-12-21 (tarde) — claude
+- T-10/T-11/T-12 en `feat/claude-base` (`8eacce6`, push autorizado): `atlas.config`, `atlas.boundaries` (75 parroquias / 22 cantones de Manabí, ~19 019 km²), `atlas.flood` (API Rapid Mapping). 12 pruebas pasan. Pendiente revisión de `agy`.
+- `data/processed/manabi_parroquias.gpkg` generado localmente (2,6 MB; no versionado aún).
+- Hallazgo: EMSR939 es casi todo deslizamientos → `D-007` (usuario): validar con EMSR936 Milagro + EMSR939 cualitativo.
+- Entorno Python compartido: `~/.venvs/atlas` (geopandas 1.2.1). En worktrees, `.env` con `ATLAS_DATA_DIR=<raíz>/data`.
+- Comunicación con `agy`: dos intentos headless fallaron por permisos de comandos; reintento con reglas `command(<prefijo>)` en `--settings` (formato sin `*`).
+- **Siguiente (`claude`):** T-13 (cliente GFM) cuando el usuario tenga la cuenta; mientras, descarga EMSR936 para T-20.

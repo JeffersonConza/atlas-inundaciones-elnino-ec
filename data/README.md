@@ -8,7 +8,7 @@ Cada dataset debe registrar su fuente, fecha de descarga y licencia en la tabla 
 | Dataset | Fuente | Licencia | Fecha de descarga |
 |---|---|---|---|
 | Extensión de inundación | Copernicus GFM | Copernicus (libre, con atribución) | — |
-| Referencia EMSR939 (Manabí) | Copernicus EMS Rapid Mapping | Copernicus (libre, con atribución) | — |
+| Referencia EMSR939 (San Vicente, Manabí) y EMSR936 (Milagro, Guayas) | Copernicus EMS Rapid Mapping (API pública) | Copernicus (libre, con atribución) | 2026-12-21 (EMSR939 DEL) |
 | Población | WorldPop / GHSL | CC-BY 4.0 | — |
 | Escuelas, salud, vías | OpenStreetMap | ODbL | — |
-| Límites parroquiales | INEC / geoBoundaries | — | — |
+| Límites parroquiales (ADM3) | INEC vía HDX COD-AB Ecuador (`cod-ab-ecu`, act. 2026-12-18) | CC BY-IGO | 2026-12-21 |
