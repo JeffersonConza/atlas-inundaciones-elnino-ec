@@ -42,7 +42,7 @@ ACCENTED_WORDS = {
     "Gomez": "Gómez", "Pajan": "Paján", "Sebastian": "Sebastián", "Vasquez": "Vásquez",
     "Bahia": "Bahía", "Caraquez": "Caráquez", "Angel": "Ángel", "Duran": "Durán",
     "Ballen": "Ballén", "Cojimies": "Cojimíes", "Lopez": "López", "Jaramijo": "Jaramijó",
-    "Manabi": "Manabí", "Bolivar": "Bolívar",
+    "Manabi": "Manabí", "Bolivar": "Bolívar", "Charapoto": "Charapotó",
 }
 _ACCENT_RE = re.compile(r"\b(" + "|".join(ACCENTED_WORDS) + r")\b")
 

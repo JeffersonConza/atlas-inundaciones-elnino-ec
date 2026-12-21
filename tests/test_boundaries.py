@@ -49,6 +49,7 @@ def test_unknown_province_raises():
         ("Abdon Calderon (San Francisco)", "Abdón Calderón (San Francisco)"),
         ("Riochico (Rio Chico)", "Riochico (Río Chico)"),
         ("Manabi", "Manabí"),
+        ("Charapoto", "Charapotó"),
         ("Riochico", "Riochico"),  # no toca palabras que solo contienen el patrón
         ("Angel Pedro Giler (La Estancilla)", "Ángel Pedro Giler (La Estancilla)"),
     ],

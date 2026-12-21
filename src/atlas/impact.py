@@ -328,12 +328,14 @@ def compute_impact(
     table["poblacion_expuesta"] = population_exposed(population_raster, pieces).reindex(table.index).fillna(0.0)
 
     pieces_4326 = pieces.to_crs(config.CRS_STORAGE)
+    osm_cols = ["schools_count", "health_count", "roads_km"]
     if not pieces.empty and any(x is not None for x in (schools, health, roads)):
+        # summarize_osm_exposure solo devuelve las capas pedidas: completar las faltantes con 0
         osm = exposure.summarize_osm_exposure(
             pieces_4326, schools=schools, health=health, roads=roads, id_col="parroquia_codigo"
-        ).reindex(table.index).fillna(0)
+        ).reindex(index=table.index, columns=osm_cols).fillna(0)
     else:
-        osm = pd.DataFrame(0, index=table.index, columns=["schools_count", "health_count", "roads_km"])
+        osm = pd.DataFrame(0, index=table.index, columns=osm_cols)
     table["escuelas_expuestas"] = osm["schools_count"]
     table["salud_expuestos"] = osm["health_count"]
     table["vias_expuestas_km"] = osm["roads_km"].astype(float)

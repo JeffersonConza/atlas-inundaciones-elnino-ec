@@ -4,7 +4,7 @@ import geopandas as gpd
 import numpy as np
 import pandas as pd
 import pytest
-from shapely.geometry import box
+from shapely.geometry import Point, box
 
 from atlas import config, impact
 
@@ -127,3 +127,15 @@ def test_compute_impact_without_flood(tmp_path):
         _parroquias(), empty, _exposure(), population_raster=_pop_raster(tmp_path)
     )
     assert (table["area_inundada_km2"] == 0).all() and flood_layer.empty
+
+
+def test_compute_impact_partial_osm_layers(tmp_path):
+    """Solo escuelas (sin salud ni vías): no debe fallar y las capas faltantes quedan en 0."""
+    flood = gpd.GeoDataFrame(geometry=[box(-80.49, -1.09, -80.46, -1.06)], crs="EPSG:4326")
+    schools = gpd.GeoDataFrame(geometry=[Point(-80.475, -1.075), Point(-80.2, -1.5)], crs="EPSG:4326")
+    table, _ = impact.compute_impact(
+        _parroquias(), flood, _exposure(), population_raster=_pop_raster(tmp_path), schools=schools
+    )
+    t = table.set_index("parroquia_codigo")
+    assert t.loc["EC130150", "escuelas_expuestas"] == 1
+    assert (table["salud_expuestos"] == 0).all() and (table["vias_expuestas_km"] == 0).all()
