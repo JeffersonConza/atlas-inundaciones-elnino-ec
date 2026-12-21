@@ -27,6 +27,7 @@ LIMITACIONES = [
     "El radar subestima la inundación en zonas urbanas densas (agua entre edificios).",
     "Sentinel-1 no observa a diario: inundaciones de pocas horas pueden no registrarse.",
     "No incluye deslizamientos de tierra.",
+    "No incluye cultivos permanentes (cacao, plátano) ni pastos (solo WorldCover clase 40).",
 ]
 
 BASE_COLUMNS = [

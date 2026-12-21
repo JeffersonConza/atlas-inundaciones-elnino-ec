@@ -50,7 +50,7 @@ def test_synthetic_package_respects_contract(tmp_path):
     assert {n for n, _ in pyogrio.list_layers(paths["gpkg"])} == {"parroquias", "inundacion_max"}
     meta = json.loads(paths["meta"].read_text(encoding="utf-8"))
     assert meta["sintetico"] is True and meta["aviso"] == config.DISCLAIMER
-    assert meta["version_esquema"] == "1.0" and len(meta["limitaciones"]) == 3
+    assert meta["version_esquema"] == "1.0" and len(meta["limitaciones"]) == 4
 
 
 def test_missing_column_raises():
