@@ -150,7 +150,8 @@ def test_metadata_validation_and_roundtrip(tmp_path: Path) -> None:
     assert loaded.provincia == "Manabí"
     assert loaded.version_esquema == "1.0"
     assert loaded.aviso == config.DISCLAIMER
-    assert len(loaded.limitaciones) == 3
+    assert len(loaded.limitaciones) == 4
+    assert any("cultivos permanentes" in item for item in loaded.limitaciones)
 
     with pytest.raises(ValueError, match="aviso obligatorio"):
         report.ReportMetadata(
@@ -199,6 +200,8 @@ def test_export_summary_tables_and_disclaimer(tmp_path: Path) -> None:
     assert config.DISCLAIMER in md
     assert meta.fecha_inicio in md
     assert meta.fecha_corte in md
+    assert "Cultivos anuales (ha, WorldCover clase 40)" in md
+    assert "cifras probablemente subestimadas" in md
     for item in meta.limitaciones:
         assert item in md
 

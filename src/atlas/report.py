@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import textwrap
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -49,6 +50,7 @@ DEFAULT_LIMITATIONS: tuple[str, ...] = (
     "El radar Sentinel-1 subestima la inundación en zonas urbanas (agua entre edificios).",
     "Sentinel-1 no pasa a diario: inundaciones breves pueden no quedar registradas.",
     "Este método no detecta deslizamientos ni movimientos en masa.",
+    "No incluye cultivos permanentes (cacao, plátano) ni pastos (solo WorldCover clase 40).",
 )
 
 BASE_COLUMNS: tuple[str, ...] = (
@@ -422,7 +424,7 @@ def _build_summary_markdown(
             f"| Escuelas (OSM) | {_fmt_int(total_esc)} | {_fmt_int(total_esc_exp)} | {_fmt_pct(_safe_pct(total_esc_exp, total_esc))} |",
             f"| Centros de salud (OSM) | {_fmt_int(total_sal)} | {_fmt_int(total_sal_exp)} | {_fmt_pct(_safe_pct(total_sal_exp, total_sal))} |",
             f"| Vías (km, OSM) | {_fmt_num(total_vias)} | {_fmt_num(total_vias_exp)} | {_fmt_pct(_safe_pct(total_vias_exp, total_vias))} |",
-            f"| Cultivos (ha, WorldCover) | {_fmt_num(total_cult)} | {_fmt_num(total_cult_exp)} | {_fmt_pct(_safe_pct(total_cult_exp, total_cult))} |",
+            f"| Cultivos anuales (ha, WorldCover clase 40) | {_fmt_num(total_cult)} | {_fmt_num(total_cult_exp)} | {_fmt_pct(_safe_pct(total_cult_exp, total_cult))} |",
             "",
             f"Parroquias analizadas: **{len(parroquias_df)}** · "
             f"Cantones: **{len(cantones_df)}** · "
@@ -450,7 +452,8 @@ def _build_summary_markdown(
             [
                 "",
                 "Nota: `(!)` indica cobertura radar observada menor al 50 % "
-                "(máscara de exclusión GFM en zonas urbanas densas o sombra de radar).",
+                "(máscara de exclusión GFM en zonas urbanas densas o sombra de radar) "
+                "→ cifras probablemente subestimadas.",
             ]
         )
 
@@ -554,7 +557,7 @@ def render_canton_card(
         left=0.04,
         right=0.965,
         top=0.84,
-        bottom=0.145,
+        bottom=0.152,
         hspace=0.33,
         wspace=0.26,
     )
@@ -649,9 +652,9 @@ def render_canton_card(
             "#4338ca",
         ),
         (
-            "CULTIVOS AFECTADOS",
+            "CULTIVOS ANUALES",
             f"{_fmt_num(canton_summary['cultivos_expuestos_ha'])} ha",
-            f"de {_fmt_num(canton_summary['cultivos_total_ha'])} ha (WorldCover)",
+            f"de {_fmt_num(canton_summary['cultivos_total_ha'])} ha (WorldCover c. 40)",
             "#15803d",
         ),
     ]
@@ -673,7 +676,7 @@ def render_canton_card(
         ax_kpi.add_patch(stripe)
         ax_kpi.text(x0 + width / 2, 0.71, label, fontsize=6.8, fontweight="bold", color="#475569", ha="center", va="center")
         ax_kpi.text(x0 + width / 2, 0.45, big, fontsize=13.5, fontweight="bold", color="#0f172a", ha="center", va="center")
-        ax_kpi.text(x0 + width / 2, 0.22, sub, fontsize=7.0, color="#64748b", ha="center", va="center")
+        ax_kpi.text(x0 + width / 2, 0.22, sub, fontsize=6.4, color="#64748b", ha="center", va="center")
 
     # --- Mapa del cantón (columna izquierda, filas 1 y 2) ---
     ax_map = fig.add_subplot(gs[1:, 0])
@@ -690,7 +693,8 @@ def render_canton_card(
     pct_vals = canton_gdf["pct_inundada"].astype(float).fillna(0.0)
     vmax = max(float(pct_vals.max()), 5.0)
     norm = mcolors.Normalize(vmin=0.0, vmax=vmax)
-    cmap = plt.get_cmap("Blues")
+    # Escala neutra (grises) para que la capa azul de inundación máxima contraste claramente
+    cmap = plt.get_cmap("Greys")
 
     canton_gdf.plot(
         ax=ax_map,
@@ -723,9 +727,9 @@ def render_canton_card(
             flood_clip.plot(
                 ax=ax_map,
                 facecolor="#0284c7",
-                edgecolor="#0c4a6e",
-                linewidth=0.45,
-                alpha=0.55,
+                edgecolor="#082f49",
+                linewidth=0.65,
+                alpha=0.72,
                 zorder=4,
             )
 
@@ -781,7 +785,7 @@ def render_canton_card(
     legend_handles = []
     if flood_gdf is not None and not flood_gdf.empty:
         legend_handles.append(
-            mpatches.Patch(facecolor="#0284c7", edgecolor="#0c4a6e", alpha=0.55, label="Extensión inundada máx.")
+            mpatches.Patch(facecolor="#0284c7", edgecolor="#082f49", alpha=0.72, label="Extensión inundada máx.")
         )
     if has_low_cov:
         legend_handles.append(
@@ -910,21 +914,25 @@ def render_canton_card(
     # --- Pie de página obligatorio (AGENTS.md §4.3) ---
     fig.patches.append(
         mpatches.Rectangle(
-            (0.0, 0.0), 1.0, 0.118, transform=fig.transFigure, facecolor="#f8fafc", edgecolor="#cbd5e1", linewidth=0.8
+            (0.0, 0.0), 1.0, 0.126, transform=fig.transFigure, facecolor="#f8fafc", edgecolor="#cbd5e1", linewidth=0.8
         )
     )
     sources_line = f"Fuentes ({metadata.fecha_corte}): {_format_sources_line(metadata)}"
-    fig.text(0.04, 0.092, sources_line, fontsize=6.15, color="#334155", fontweight="bold", va="center")
-    fig.text(0.04, 0.068, f"Metodología: {metadata.metodologia}", fontsize=6.1, color="#475569", va="center")
-    lim_text = "Limitaciones: " + " · ".join(metadata.limitaciones)
-    fig.text(0.04, 0.044, lim_text, fontsize=6.05, color="#475569", va="center")
+    fig.text(0.04, 0.106, sources_line, fontsize=6.15, color="#334155", fontweight="bold", va="center")
+    fig.text(0.04, 0.084, f"Metodología: {metadata.metodologia}", fontsize=6.05, color="#475569", va="center")
+    lim_text = textwrap.fill("Limitaciones: " + " · ".join(metadata.limitaciones), width=148)
+    fig.text(0.04, 0.052, lim_text, fontsize=5.65, color="#475569", va="center", linespacing=1.35)
     val_note = metadata.nota_validacion or "Validación GFM vs. EMSR936 (Milagro) pendiente de ejecución (T-13 / T-20)."
-    cov_note = "   ·   (!) Cobertura radar observada <50 %." if has_low_cov else ""
+    cov_note = (
+        "   ·   (!) Cobertura radar observada <50 % → cifras probablemente subestimadas."
+        if has_low_cov
+        else ""
+    )
     fig.text(
         0.04,
-        0.020,
+        0.019,
         f"Validación: {val_note}{cov_note}   ·   Esquema D-009 v{metadata.version_esquema}   ·   Generado: {metadata.generado_el}",
-        fontsize=6.0,
+        fontsize=5.65,
         color="#64748b",
         va="center",
     )
