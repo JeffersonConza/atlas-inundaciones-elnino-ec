@@ -71,3 +71,31 @@ def test_empty_reference():
     s = validation.compare_extents(_gdf(_cell(0, 0)), _gdf(), AOI)
     assert s.precision == 0
     assert math.isnan(s.recall) and math.isnan(s.bias)
+
+
+def test_validate_gfm_observed_vs_sensitive():
+    import numpy as np
+    from rasterio.transform import from_origin
+
+    from atlas import gfm
+
+    crs = "EPSG:32717"
+    tr = from_origin(600_000, 9_800_000, 20, 20)
+    flood = np.zeros((10, 10), dtype="uint8")
+    flood[0:5, 0:5] = 1  # GFM: 100 m × 100 m en la esquina
+    obs = np.ones((10, 10), dtype="uint8")
+    sens = np.ones((10, 10), dtype="uint8")
+    sens[:, 5:] = 0  # mitad derecha excluida
+    stack = gfm.GfmStack(flood, obs, sens, tr, crs, [], [])
+
+    aoi = gpd.GeoDataFrame(geometry=[box(600_000, 9_799_800, 600_200, 9_800_000)], crs=crs)
+    ref_flood = gpd.GeoDataFrame(
+        geometry=[box(600_000, 9_799_900, 600_100, 9_800_000), box(600_100, 9_799_800, 600_200, 9_799_900)],
+        crs=crs,
+    )  # la esquina de GFM + un cuadro en la zona excluida
+    ref = {"aoi": aoi, "flood": ref_flood, "not_analysed": None, "footprint": None}
+    s = validation.validate_gfm(stack, ref)
+    assert s["observada"].precision == pytest.approx(1.0)
+    assert s["observada"].recall == pytest.approx(0.5)
+    assert s["sensible"].recall == pytest.approx(1.0)
+    assert s["sensible"].area_eval_km2 == pytest.approx(0.02)

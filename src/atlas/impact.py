@@ -296,7 +296,7 @@ def compute_impact(
     schools: gpd.GeoDataFrame | None = None,
     health: gpd.GeoDataFrame | None = None,
     roads: gpd.GeoDataFrame | None = None,
-    observed: gpd.GeoDataFrame | None = None,
+    observed: gpd.GeoDataFrame | pd.Series | None = None,
     permanent_water: gpd.GeoDataFrame | None = None,
     n_observaciones: int | pd.Series = 0,
 ) -> tuple[gpd.GeoDataFrame, gpd.GeoDataFrame]:
@@ -304,7 +304,8 @@ def compute_impact(
 
     ``baseline`` es la línea base de exposición (totales por parroquia, de ``agy``).
     ``observed`` es el área que el sensor pudo observar (p. ej. huella GFM menos la
-    máscara de exclusión); si es ``None`` se asume 100 % observada.
+    máscara de exclusión); si es ``None`` se asume 100 % observada. También acepta una
+    ``Series`` ya calculada (% observado por ``parroquia_codigo``, p. ej. de ``gfm.zonal_stats``).
     """
     from atlas import exposure
 
@@ -321,7 +322,10 @@ def compute_impact(
 
     area_inund = pieces.set_index("parroquia_codigo").area / 1e6
     table["area_inundada_km2"] = area_inund.reindex(table.index).fillna(0.0)
-    table["pct_area_observada"] = observed_pct(parroquias, observed).reindex(table.index)
+    if isinstance(observed, pd.Series):
+        table["pct_area_observada"] = observed.reindex(table.index).fillna(0.0).astype(float)
+    else:
+        table["pct_area_observada"] = observed_pct(parroquias, observed).reindex(table.index)
     table["n_observaciones"] = (
         n_observaciones.reindex(table.index).fillna(0) if isinstance(n_observaciones, pd.Series) else n_observaciones
     )

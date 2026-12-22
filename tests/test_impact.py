@@ -139,3 +139,14 @@ def test_compute_impact_partial_osm_layers(tmp_path):
     t = table.set_index("parroquia_codigo")
     assert t.loc["EC130150", "escuelas_expuestas"] == 1
     assert (table["salud_expuestos"] == 0).all() and (table["vias_expuestas_km"] == 0).all()
+
+
+def test_compute_impact_accepts_observed_series(tmp_path):
+    flood = gpd.GeoDataFrame(geometry=[box(-80.49, -1.09, -80.46, -1.06)], crs="EPSG:4326")
+    obs = pd.Series({"EC130150": 80.0, "EC130151": 30.0})  # EC130250 falta → 0
+    table, _ = impact.compute_impact(
+        _parroquias(), flood, _exposure(), population_raster=_pop_raster(tmp_path), observed=obs
+    )
+    t = table.set_index("parroquia_codigo")
+    assert t.loc["EC130150", "pct_area_observada"] == 80.0
+    assert bool(t.loc["EC130151", "cobertura_baja"]) and t.loc["EC130250", "pct_area_observada"] == 0.0
