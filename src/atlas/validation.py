@@ -132,6 +132,8 @@ def validate_gfm(stack, reference: dict[str, gpd.GeoDataFrame | None]) -> dict[s
     out = {}
     for name, mask in (("observada", stack.obs_days > 0), ("sensible", stack.sens_days > 0)):
         area = gfm.mask_to_polygons(mask, stack.transform, stack.crs)
-        eval_area = gpd.overlay(aoi.to_crs(config.CRS_STORAGE)[["geometry"]], area, how="intersection")
+        aoi_valid = aoi.to_crs(config.CRS_STORAGE)[["geometry"]].copy()
+        aoi_valid["geometry"] = aoi_valid.geometry.make_valid()
+        eval_area = gpd.overlay(aoi_valid, area, how="intersection", keep_geom_type=False)
         out[name] = compare_extents(predicted, reference["flood"], eval_area, reference["not_analysed"])
     return out

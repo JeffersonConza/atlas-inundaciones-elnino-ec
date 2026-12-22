@@ -14,7 +14,8 @@ duplicar las escenas consecutivas de una misma pasada:
 - ``flood_days``: días con inundación detectada → extensión máxima = ``flood_days > 0``.
 - ``obs_days``: días con dato válido (dentro de la pasada) → frecuencia de observación.
 - ``sens_days``: días con dato válido y fuera de la máscara de exclusión.
-La recurrencia (``D-004``) es ``flood_days / obs_days``.
+La recurrencia (``D-004``) es ``flood_days / sens_days``: GFM nunca marca inundación dentro
+de la máscara de exclusión, así que el denominador son los días en que el píxel *pudo* detectarse.
 """
 
 from __future__ import annotations
@@ -107,14 +108,19 @@ class GfmStack:
             driver="GTiff", height=h, width=w, count=3, dtype="uint16", crs=self.crs,
             transform=self.transform, compress="deflate", tiled=True, blockxsize=512, blockysize=512,
         )
-        with rasterio.open(path, "w", **profile) as dst:
-            for i, name in enumerate(STACK_LAYERS, start=1):
-                dst.write(getattr(self, name).astype("uint16"), i)
-                dst.set_band_description(i, name)
-            dst.update_tags(
-                fechas=json.dumps([d.isoformat() for d in self.fechas]),
-                item_ids=json.dumps(self.item_ids),
-            )
+        tmp = path.with_name(path.name + ".part")  # escritura atómica: no deja cachés a medias
+        try:
+            with rasterio.open(tmp, "w", **profile) as dst:
+                for i, name in enumerate(STACK_LAYERS, start=1):
+                    dst.write(getattr(self, name).astype("uint16"), i)
+                    dst.set_band_description(i, name)
+                dst.update_tags(
+                    fechas=json.dumps([d.isoformat() for d in self.fechas]),
+                    item_ids=json.dumps(self.item_ids),
+                )
+            tmp.replace(path)
+        finally:
+            tmp.unlink(missing_ok=True)
         return path
 
     @classmethod

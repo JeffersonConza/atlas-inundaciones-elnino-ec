@@ -1,7 +1,7 @@
 """Datos de inundación.
 
 - Copernicus EMS Rapid Mapping (activaciones EMSR): referencia para validar.
-- Copernicus GFM (T-13): pendiente, requiere cuenta (``GFM_USER``/``GFM_PASSWORD`` en ``.env``).
+- Copernicus GFM (T-13): ver ``atlas.gfm`` (catálogo STAC público de EODC, sin cuenta; ``D-010``).
 """
 
 from __future__ import annotations
