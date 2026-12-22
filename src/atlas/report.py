@@ -40,6 +40,7 @@ from atlas import config
 SCHEMA_VERSION = "1.0"
 GPKG_LAYER_PARROQUIAS = "parroquias"
 GPKG_LAYER_FLOOD = "inundacion_max"
+GPKG_LAYER_EMSR = "inundacion_emsr"
 
 OFFICIAL_SOURCE_NOTE = (
     "Las cifras oficiales de emergencia corresponden a la "
@@ -141,6 +142,10 @@ class ReportMetadata:
         "cruzada con población por fracción de píxel (WorldPop), infraestructura OSM "
         "por intersección sin buffer y cultivos (ESA WorldCover clase 40)."
     )
+    etiqueta_alcance: str | None = None
+    criterio_cobertura: str | None = None
+    pct_area_sensible_provincia: float | None = None
+    nota_cobertura: str | None = None
 
     def __post_init__(self) -> None:
         if self.aviso.strip() != config.DISCLAIMER:
@@ -196,6 +201,26 @@ class ReportMetadata:
                     "metodologia",
                     cls.__dataclass_fields__["metodologia"].default,
                 )
+            ),
+            etiqueta_alcance=(
+                str(data["etiqueta_alcance"])
+                if data.get("etiqueta_alcance") is not None
+                else None
+            ),
+            criterio_cobertura=(
+                str(data["criterio_cobertura"])
+                if data.get("criterio_cobertura") is not None
+                else None
+            ),
+            pct_area_sensible_provincia=(
+                float(data["pct_area_sensible_provincia"])
+                if data.get("pct_area_sensible_provincia") is not None
+                else None
+            ),
+            nota_cobertura=(
+                str(data["nota_cobertura"])
+                if data.get("nota_cobertura") is not None
+                else None
             ),
         )
 
@@ -265,6 +290,52 @@ def validate_impact_table(df: pd.DataFrame) -> None:
         if (series > 100.0 + 1e-6).any():
             raise ValueError(f"La columna '{col}' contiene porcentajes mayores a 100.")
 
+    if "pct_area_sensible" in df.columns:
+        sens = pd.to_numeric(df["pct_area_sensible"], errors="coerce")
+        if (sens.dropna() < 0).any():
+            raise ValueError("La columna 'pct_area_sensible' contiene valores negativos inválidos.")
+        if (sens.dropna() > 100.0 + 1e-6).any():
+            raise ValueError("La columna 'pct_area_sensible' contiene porcentajes mayores a 100.")
+
+
+def _uses_sensitive_coverage(metadata: ReportMetadata | None, df: pd.DataFrame) -> bool:
+    if metadata is not None and metadata.criterio_cobertura:
+        if "sensib" in metadata.criterio_cobertura.lower():
+            return True
+    return "pct_area_sensible" in df.columns
+
+
+def _coverage_legend_label(metadata: ReportMetadata | None, df: pd.DataFrame) -> str:
+    if _uses_sensitive_coverage(metadata, df):
+        return "Cobertura radar sensible <50 %"
+    return "Cobertura radar baja (<50 %)"
+
+
+def _coverage_note_text(metadata: ReportMetadata | None, df: pd.DataFrame) -> str:
+    if _uses_sensitive_coverage(metadata, df):
+        return (
+            "(!) Cobertura radar sensible <50 % (máscara de exclusión GFM) "
+            "→ cifras probablemente subestimadas."
+        )
+    return "(!) Cobertura radar observada <50 % → cifras probablemente subestimadas."
+
+
+def load_emsr_layer(
+    processed_dir: Path | str,
+    prefix: str = "manabi_impacto",
+) -> gpd.GeoDataFrame | None:
+    """Carga la capa opcional ``inundacion_emsr`` (``D-011``) si existe en el GeoPackage."""
+    gpkg_path = Path(processed_dir) / f"{prefix}_parroquias.gpkg"
+    if not gpkg_path.exists():
+        return None
+    layers = {name for name, _ in pyogrio.list_layers(gpkg_path)}
+    if GPKG_LAYER_EMSR not in layers:
+        return None
+    raw = gpd.read_file(gpkg_path, layer=GPKG_LAYER_EMSR)
+    if raw.empty:
+        return None
+    return raw.to_crs(config.CRS_STORAGE)
+
 
 def load_impact_package(
     processed_dir: Path | str,
@@ -304,9 +375,14 @@ def summarize_by_canton(impact_df: pd.DataFrame) -> pd.DataFrame:
     validate_impact_table(impact_df)
     df = impact_df.copy()
     df["cobertura_baja"] = df["cobertura_baja"].astype(bool)
+    has_sens = "pct_area_sensible" in df.columns
     df["_obs_area_km2"] = df["area_km2"].astype(float) * (
         df["pct_area_observada"].astype(float).fillna(0.0) / 100.0
     )
+    if has_sens:
+        df["_sens_area_km2"] = df["area_km2"].astype(float) * (
+            df["pct_area_sensible"].astype(float).fillna(0.0) / 100.0
+        )
 
     agg_dict: dict[str, Any] = {col: (col, "sum") for col in SUM_COLUMNS}
     agg_dict.update(
@@ -317,6 +393,8 @@ def summarize_by_canton(impact_df: pd.DataFrame) -> pd.DataFrame:
             "n_observaciones_prom": ("n_observaciones", "mean"),
         }
     )
+    if has_sens:
+        agg_dict["_sens_area_km2"] = ("_sens_area_km2", "sum")
 
     grouped = (
         df.groupby(["canton_codigo", "canton", "provincia_codigo", "provincia"], as_index=False)
@@ -332,8 +410,15 @@ def summarize_by_canton(impact_df: pd.DataFrame) -> pd.DataFrame:
     grouped["pct_area_observada"] = [
         _safe_pct(o, t) for o, t in zip(grouped["_obs_area_km2"], grouped["area_km2"])
     ]
-    grouped["cobertura_baja"] = grouped["pct_area_observada"] < 50.0
-    grouped = grouped.drop(columns=["_obs_area_km2"])
+    if has_sens:
+        grouped["pct_area_sensible"] = [
+            _safe_pct(s, t) for s, t in zip(grouped["_sens_area_km2"], grouped["area_km2"])
+        ]
+        grouped["cobertura_baja"] = grouped["pct_area_sensible"] < 50.0
+        grouped = grouped.drop(columns=["_obs_area_km2", "_sens_area_km2"])
+    else:
+        grouped["cobertura_baja"] = grouped["pct_area_observada"] < 50.0
+        grouped = grouped.drop(columns=["_obs_area_km2"])
 
     for col in ("escuelas_total", "escuelas_expuestas", "salud_total", "salud_expuestos"):
         grouped[col] = grouped[col].round().astype(int)
@@ -349,6 +434,7 @@ def summarize_by_canton(impact_df: pd.DataFrame) -> pd.DataFrame:
         "area_inundada_km2",
         "pct_inundada",
         "pct_area_observada",
+        *(["pct_area_sensible"] if has_sens else []),
         "n_observaciones_prom",
         "cobertura_baja",
         "poblacion_total",
@@ -424,6 +510,8 @@ def _build_summary_markdown(
             f"- **Generado el:** {metadata.generado_el}",
             f"- **Fuentes:** {_format_sources_line(metadata)}",
             f"- **Metodología:** {metadata.metodologia}",
+            *([f"- **Alcance:** {metadata.etiqueta_alcance}"] if metadata.etiqueta_alcance else []),
+            *([f"- **Cobertura:** {metadata.nota_cobertura}"] if metadata.nota_cobertura else []),
             "",
             "## Totales provinciales",
             "",
@@ -438,7 +526,7 @@ def _build_summary_markdown(
             "",
             f"Parroquias analizadas: **{len(parroquias_df)}** · "
             f"Cantones: **{len(cantones_df)}** · "
-            f"Parroquias con cobertura radar baja (<50 %): **{n_low_cov}**.",
+            f"{'Parroquias con cobertura radar sensible baja (<50 %)' if _uses_sensitive_coverage(metadata, parroquias_df) else 'Parroquias con cobertura radar baja (<50 %)'}: **{n_low_cov}**.",
             "",
             "## Resumen por cantón",
             "",
@@ -461,9 +549,7 @@ def _build_summary_markdown(
         lines.extend(
             [
                 "",
-                "Nota: `(!)` indica cobertura radar observada menor al 50 % "
-                "(máscara de exclusión GFM en zonas urbanas densas o sombra de radar) "
-                "→ cifras probablemente subestimadas.",
+                f"Nota: {_coverage_note_text(metadata, parroquias_df)}",
             ]
         )
 
@@ -548,6 +634,7 @@ def render_canton_card(
     out_path: Path | str,
     *,
     flood_gdf: gpd.GeoDataFrame | None = None,
+    emsr_gdf: gpd.GeoDataFrame | None = None,
     dpi: int = 200,
     allow_synthetic: bool = False,
 ) -> Path:
@@ -573,12 +660,12 @@ def render_canton_card(
     gs = GridSpec(
         nrows=3,
         ncols=2,
-        height_ratios=[0.88, 1.95, 2.02],
+        height_ratios=[0.88, 1.92, 1.98],
         width_ratios=[1.12, 1.05],
         left=0.04,
         right=0.965,
         top=0.84,
-        bottom=0.152,
+        bottom=0.172,
         hspace=0.33,
         wspace=0.26,
     )
@@ -600,14 +687,16 @@ def render_canton_card(
         fontweight="bold",
         va="center",
     )
+    n_parr_c = int(canton_summary["n_parroquias"])
+    parr_word = "parroquia" if n_parr_c == 1 else "parroquias"
+    scope_suffix = f"   ·   {metadata.etiqueta_alcance}" if metadata.etiqueta_alcance else ""
     fig.text(
         0.045,
         0.928,
-        f"Periodo analizado: {metadata.fecha_inicio} → {metadata.fecha_corte}   ·   "
-        f"{int(canton_summary['n_parroquias'])} parroquias   ·   "
-        f"Atlas de inundaciones El Niño 2026–27 (Ecuador)",
+        f"Periodo: {metadata.fecha_inicio} → {metadata.fecha_corte}   ·   "
+        f"{n_parr_c} {parr_word}{scope_suffix}",
         color="#cbd5e1",
-        fontsize=9.2,
+        fontsize=8.6,
         va="center",
     )
 
@@ -728,14 +817,16 @@ def render_canton_card(
         zorder=2,
     )
 
+    uses_sens = _uses_sensitive_coverage(metadata, canton_gdf)
     if has_low_cov:
         low_gdf = canton_gdf.loc[canton_gdf["cobertura_baja"]]
         low_gdf.plot(
             ax=ax_map,
             facecolor="none",
-            edgecolor="#b45309",
-            linewidth=1.1,
-            hatch="///",
+            edgecolor="#d97706" if uses_sens else "#b45309",
+            linewidth=0.55 if uses_sens else 1.1,
+            alpha=0.48 if uses_sens else 1.0,
+            hatch="//" if uses_sens else "///",
             zorder=3,
         )
 
@@ -752,6 +843,21 @@ def render_canton_card(
                 linewidth=0.65,
                 alpha=0.72,
                 zorder=4,
+            )
+
+    has_emsr_in_canton = False
+    if emsr_gdf is not None and not emsr_gdf.empty:
+        emsr_m = emsr_gdf.to_crs(config.CRS_METRIC)
+        emsr_clip = emsr_m.clip(canton_union)
+        if not emsr_clip.empty:
+            has_emsr_in_canton = True
+            emsr_clip.plot(
+                ax=ax_map,
+                facecolor="#dc2626",
+                edgecolor="#7f1d1d",
+                linewidth=0.85,
+                alpha=0.82,
+                zorder=4.5,
             )
 
     # Márgenes limpios
@@ -808,12 +914,21 @@ def render_canton_card(
         legend_handles.append(
             mpatches.Patch(facecolor="#0284c7", edgecolor="#082f49", alpha=0.72, label="Extensión inundada máx.")
         )
+    if has_emsr_in_canton:
+        legend_handles.append(
+            mpatches.Patch(facecolor="#dc2626", edgecolor="#7f1d1d", alpha=0.82, label="EMSR complementario")
+        )
     if has_low_cov:
         legend_handles.append(
-            mpatches.Patch(facecolor="none", edgecolor="#b45309", hatch="///", label="Cobertura radar baja (<50 %)")
+            mpatches.Patch(
+                facecolor="none",
+                edgecolor="#d97706" if uses_sens else "#b45309",
+                hatch="//" if uses_sens else "///",
+                label=_coverage_legend_label(metadata, canton_gdf),
+            )
         )
     if legend_handles:
-        ax_map.legend(handles=legend_handles, loc="lower left", fontsize=6.8, framealpha=0.92, edgecolor="#cbd5e1")
+        ax_map.legend(handles=legend_handles, loc="lower left", fontsize=6.5, framealpha=0.92, edgecolor="#cbd5e1")
 
     # --- Gráfico de barras horizontal (arriba derecha): población expuesta ---
     ax_bar = fig.add_subplot(gs[1, 1])
@@ -935,28 +1050,42 @@ def render_canton_card(
     # --- Pie de página obligatorio (AGENTS.md §4.3) ---
     fig.patches.append(
         mpatches.Rectangle(
-            (0.0, 0.0), 1.0, 0.126, transform=fig.transFigure, facecolor="#f8fafc", edgecolor="#cbd5e1", linewidth=0.8
+            (0.0, 0.0), 1.0, 0.148, transform=fig.transFigure, facecolor="#f8fafc", edgecolor="#cbd5e1", linewidth=0.8
         )
     )
-    sources_line = f"Fuentes ({metadata.fecha_corte}): {_format_sources_line(metadata)}"
-    fig.text(0.04, 0.106, sources_line, fontsize=6.15, color="#334155", fontweight="bold", va="center")
-    fig.text(0.04, 0.084, f"Metodología: {metadata.metodologia}", fontsize=6.05, color="#475569", va="center")
-    lim_text = textwrap.fill("Limitaciones: " + " · ".join(metadata.limitaciones), width=148)
-    fig.text(0.04, 0.052, lim_text, fontsize=5.65, color="#475569", va="center", linespacing=1.35)
+    sources_line = textwrap.fill(
+        f"Fuentes ({metadata.fecha_corte}): {_format_sources_line(metadata)}",
+        width=198,
+    )
+    method_line = textwrap.fill(f"Metodología: {metadata.metodologia}", width=196)
+    lim_text = textwrap.fill("Limitaciones: " + " · ".join(metadata.limitaciones), width=198)
     val_note = metadata.nota_validacion or "Validación GFM vs. EMSR936 (Milagro) pendiente de ejecución (T-13 / T-20)."
-    cov_note = (
-        "   ·   (!) Cobertura radar observada <50 % → cifras probablemente subestimadas."
-        if has_low_cov
-        else ""
+    cov_note = f" · {_coverage_note_text(metadata, canton_gdf)}" if has_low_cov else ""
+    val_text = textwrap.fill(
+        f"Validación: {val_note}{cov_note} · D-009 v{metadata.version_esquema} · Generado: {metadata.generado_el}",
+        width=202,
     )
-    fig.text(
-        0.04,
-        0.019,
-        f"Validación: {val_note}{cov_note}   ·   Esquema D-009 v{metadata.version_esquema}   ·   Generado: {metadata.generado_el}",
-        fontsize=5.65,
-        color="#64748b",
-        va="center",
-    )
+    footer_blocks = [
+        (sources_line, 5.45, "#334155", "bold"),
+        (method_line, 5.4, "#475569", "normal"),
+        (lim_text, 5.3, "#475569", "normal"),
+        (val_text, 5.15, "#64748b", "normal"),
+    ]
+    fig_h_pt = fig.get_figheight() * 72.0
+    y_cursor = 0.142
+    for block, fsize, fcolor, fweight in footer_blocks:
+        fig.text(
+            0.036,
+            y_cursor,
+            block,
+            fontsize=fsize,
+            color=fcolor,
+            fontweight=fweight,
+            va="top",
+            linespacing=1.22,
+        )
+        n_lines = block.count("\n") + 1
+        y_cursor -= n_lines * (fsize * 1.22 / fig_h_pt) + 0.0045
 
     out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -976,6 +1105,7 @@ def generate_all_canton_cards(
     formats: tuple[str, ...] = ("png", "pdf"),
     cantons: list[str] | tuple[str, ...] | None = None,
     flood_gdf: gpd.GeoDataFrame | None = None,
+    emsr_gdf: gpd.GeoDataFrame | None = None,
     dpi: int = 200,
     allow_synthetic: bool = False,
 ) -> list[Path]:
@@ -1004,6 +1134,7 @@ def generate_all_canton_cards(
                     metadata,
                     dest,
                     flood_gdf=flood_gdf,
+                    emsr_gdf=emsr_gdf,
                     dpi=dpi,
                     allow_synthetic=allow_synthetic,
                 )
@@ -1013,6 +1144,7 @@ def generate_all_canton_cards(
 
 __all__ = [
     "DEFAULT_LIMITATIONS",
+    "GPKG_LAYER_EMSR",
     "GPKG_LAYER_FLOOD",
     "GPKG_LAYER_PARROQUIAS",
     "OFFICIAL_SOURCE_NOTE",
@@ -1021,6 +1153,7 @@ __all__ = [
     "ReportMetadata",
     "export_summary_tables",
     "generate_all_canton_cards",
+    "load_emsr_layer",
     "load_impact_package",
     "render_canton_card",
     "summarize_by_canton",

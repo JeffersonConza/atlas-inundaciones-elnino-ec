@@ -289,3 +289,60 @@ def test_load_impact_package_two_layers(tmp_path: Path) -> None:
     assert len(loaded_p) == 3
     assert loaded_f is not None and len(loaded_f) == 1
     assert loaded_m.n_escenas == 14
+    assert report.load_emsr_layer(tmp_path) is None
+
+
+def test_d011_sensitive_coverage_scope_and_emsr_layer(tmp_path: Path) -> None:
+    gdf = _sample_impact_gdf()
+    gdf["pct_area_observada"] = [100.0, 100.0, 98.0]
+    gdf["pct_area_sensible"] = [10.0, 20.0, 60.0]
+    gdf["cobertura_baja"] = gdf["pct_area_sensible"] < 50.0
+
+    meta = report.ReportMetadata(
+        provincia="Manabí",
+        fecha_inicio="2026-08-29",
+        fecha_corte="2026-12-21",
+        etiqueta_alcance="Mínimo detectado por radar en llanuras (+ EMSR complementario)",
+        criterio_cobertura="cobertura_baja = pct_area_sensible < 50 % (D-011)",
+        pct_area_sensible_provincia=6.3,
+        nota_cobertura="GFM solo detecta en 6,3 % de Manabí.",
+    )
+
+    cantones = report.summarize_by_canton(gdf)
+    pv = cantones.loc[cantones["canton"] == "Portoviejo"].iloc[0]
+    # Ponderado: (100*10 + 300*20) / 400 = 17.5 % < 50 % → True
+    assert pv["pct_area_sensible"] == pytest.approx(17.5)
+    assert bool(pv["cobertura_baja"]) is True
+    mt = cantones.loc[cantones["canton"] == "Manta"].iloc[0]
+    assert mt["pct_area_sensible"] == pytest.approx(60.0)
+    assert bool(mt["cobertura_baja"]) is False
+
+    paths = report.export_summary_tables(gdf, tmp_path, meta)
+    md = paths["resumen_md"].read_text(encoding="utf-8")
+    assert meta.etiqueta_alcance in md
+    assert "sensible <50 %" in md
+    assert "GFM solo detecta en 6,3 % de Manabí." in md
+
+    emsr_gdf = gpd.GeoDataFrame(
+        {"evento": ["EMSR939"]},
+        geometry=[box(-80.46, -1.06, -80.42, -1.03)],
+        crs=config.CRS_STORAGE,
+    )
+    gpkg_path = tmp_path / "manabi_impacto_parroquias.gpkg"
+    gdf.to_file(gpkg_path, layer=report.GPKG_LAYER_PARROQUIAS, driver="GPKG")
+    _sample_flood_gdf().to_file(gpkg_path, layer=report.GPKG_LAYER_FLOOD, driver="GPKG")
+    emsr_gdf.to_file(gpkg_path, layer=report.GPKG_LAYER_EMSR, driver="GPKG")
+
+    loaded_emsr = report.load_emsr_layer(tmp_path)
+    assert loaded_emsr is not None and len(loaded_emsr) == 1
+
+    card = report.render_canton_card(
+        "Portoviejo",
+        gdf,
+        meta,
+        tmp_path / "pv_d011.png",
+        flood_gdf=_sample_flood_gdf(),
+        emsr_gdf=loaded_emsr,
+        dpi=120,
+    )
+    assert card.exists() and card.stat().st_size > 10_000
