@@ -484,8 +484,13 @@ def export_summary_tables(
     metadata: ReportMetadata,
     *,
     allow_synthetic: bool = False,
+    meta_filename: str = "manabi_impacto_meta.json",
 ) -> dict[str, Path]:
-    """Exporta ``resumen_parroquias.csv``, ``resumen_cantones.csv`` y ``resumen_manabi.md``."""
+    """Exporta tablas resumen y metadatos JSON (``output_dir="docs/data"`` alimenta la web).
+
+    Escribe ``resumen_parroquias.csv``, ``resumen_cantones.csv``, ``resumen_<provincia>.md``
+    y el archivo de metadatos ``meta_filename`` (por defecto ``manabi_impacto_meta.json``).
+    """
     _check_synthetic_guard(metadata, allow_synthetic=allow_synthetic)
     validate_impact_table(impact_df)
 
@@ -503,6 +508,7 @@ def export_summary_tables(
     cantones_csv = out_dir / "resumen_cantones.csv"
     slug = metadata.provincia.lower().replace("í", "i").replace("á", "a").replace("é", "e").replace("ó", "o").replace("ú", "u").replace(" ", "_")
     summary_md = out_dir / f"resumen_{slug}.md"
+    meta_json = out_dir / meta_filename
 
     parroquias_clean.to_csv(parroquias_csv, index=False, encoding="utf-8")
     cantones_df.to_csv(cantones_csv, index=False, encoding="utf-8")
@@ -510,10 +516,15 @@ def export_summary_tables(
         _build_summary_markdown(parroquias_clean, cantones_df, metadata),
         encoding="utf-8",
     )
+    meta_json.write_text(
+        json.dumps(metadata.to_dict(), ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
     return {
         "parroquias_csv": parroquias_csv,
         "cantones_csv": cantones_csv,
         "resumen_md": summary_md,
+        "meta_json": meta_json,
     }
 
 

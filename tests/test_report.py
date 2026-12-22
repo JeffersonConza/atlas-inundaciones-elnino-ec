@@ -204,6 +204,10 @@ def test_export_summary_tables_and_disclaimer(tmp_path: Path) -> None:
     assert paths["parroquias_csv"].exists()
     assert paths["cantones_csv"].exists()
     assert paths["resumen_md"].exists()
+    assert paths["meta_json"].exists()
+    reloaded = report.ReportMetadata.from_json(paths["meta_json"])
+    assert reloaded.provincia == meta.provincia
+    assert reloaded.fecha_corte == meta.fecha_corte
 
     md = paths["resumen_md"].read_text(encoding="utf-8")
     assert config.DISCLAIMER in md

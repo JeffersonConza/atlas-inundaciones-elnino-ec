@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Atlas de inundaciones El Niño 2026–27 — Ecuador (Manabí)</title>
+  <meta name="description" content="Estimación satelital independiente de exposición por inundación en Manabí (Ecuador) a partir de Copernicus GFM, WorldPop, OpenStreetMap y ESA WorldCover.">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <div>
+        <p class="eyebrow">Ecuador · Piloto Manabí (75 parroquias, 22 cantones)</p>
+        <h1 id="page-title">Atlas de inundaciones El Niño 2026–27</h1>
+        <p class="subtitle" id="period-line">Periodo: 2026-08-29 → pendiente de corte validado</p>
+      </div>
+      <button type="button" id="theme-toggle" class="theme-btn" aria-label="Cambiar tema claro u oscuro">
+        Tema oscuro
+      </button>
+    </div>
+  </header>
+
+  <div class="disclaimer-bar" role="note">
+    <div class="container">
+      <strong>Estimación satelital independiente, no es cifra oficial.</strong>
+      Las cifras oficiales de emergencia corresponden a la Secretaría Nacional de Gestión de Riesgos (SNGR).
+    </div>
+  </div>
+
+  <div id="status-banner" class="status-banner hidden" role="status">
+    <div class="container" id="status-banner-text"></div>
+  </div>
+
+  <main class="container">
+    <section aria-labelledby="kpi-heading" class="section">
+      <div class="section-head">
+        <h2 id="kpi-heading">Resumen provincial</h2>
+        <span id="generated-at" class="meta-pill">Contrato D-009 v1.0</span>
+      </div>
+      <div class="kpi-grid" id="kpi-grid">
+        <article class="kpi-card">
+          <span class="kpi-label">Área inundada</span>
+          <strong class="kpi-value" id="kpi-flood">—</strong>
+          <span class="kpi-sub" id="kpi-flood-sub">Pendiente de datos GFM</span>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-label">Población expuesta</span>
+          <strong class="kpi-value" id="kpi-pop">—</strong>
+          <span class="kpi-sub" id="kpi-pop-sub">Base: WorldPop R2025A 2026</span>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-label">Escuelas (OSM)</span>
+          <strong class="kpi-value" id="kpi-schools">—</strong>
+          <span class="kpi-sub" id="kpi-schools-sub">Intersección sin buffer</span>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-label">Salud (OSM)</span>
+          <strong class="kpi-value" id="kpi-health">—</strong>
+          <span class="kpi-sub" id="kpi-health-sub">Intersección sin buffer</span>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-label">Vías en inundación</span>
+          <strong class="kpi-value" id="kpi-roads">—</strong>
+          <span class="kpi-sub" id="kpi-roads-sub">Longitud en EPSG:32717</span>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-label">Cultivos anuales</span>
+          <strong class="kpi-value" id="kpi-crops">—</strong>
+          <span class="kpi-sub" id="kpi-crops-sub">ESA WorldCover clase 40</span>
+        </article>
+      </div>
+    </section>
+
+    <section aria-labelledby="cantons-heading" class="section">
+      <div class="section-head">
+        <h2 id="cantons-heading">Detalle por cantón</h2>
+        <div class="controls">
+          <input type="search" id="canton-search" class="search-input" placeholder="Buscar cantón…" aria-label="Buscar cantón">
+        </div>
+      </div>
+
+      <p id="coverage-note" class="inline-note hidden">
+        <strong>(!)</strong> Cobertura radar observada menor al 50 % → cifras probablemente subestimadas.
+      </p>
+
+      <div class="table-wrap">
+        <table id="cantons-table">
+          <thead>
+            <tr>
+              <th data-sort="canton" scope="col">Cantón</th>
+              <th data-sort="n_parroquias" class="num" scope="col">Parr.</th>
+              <th data-sort="area_inundada_km2" class="num" scope="col">Inund. (km²)</th>
+              <th data-sort="pct_inundada" class="num" scope="col">% inund.</th>
+              <th id="th-pop" data-sort="poblacion_expuesta" class="num" scope="col">Pob. exp.</th>
+              <th id="th-schools" data-sort="escuelas_expuestas" class="num" scope="col">Esc. exp.</th>
+              <th id="th-health" data-sort="salud_expuestos" class="num" scope="col">Salud exp.</th>
+              <th id="th-roads" data-sort="vias_expuestas_km" class="num" scope="col">Vías (km)</th>
+              <th id="th-crops" data-sort="cultivos_expuestos_ha" class="num" scope="col">Cult. anuales (ha)</th>
+              <th scope="col">Ficha</th>
+            </tr>
+          </thead>
+          <tbody id="cantons-tbody">
+            <tr>
+              <td colspan="10" class="empty-cell">Cargando datos del atlas…</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p id="baseline-note" class="inline-note hidden">
+        Mostrando totales base de exposición (no expuestos a inundación) mientras no se publique una corrida real validada de Copernicus GFM.
+      </p>
+    </section>
+
+    <section aria-labelledby="method-heading" class="section two-col">
+      <div class="panel">
+        <h2 id="method-heading">Metodología y fuentes</h2>
+        <p id="methodology-text">
+          Extensión máxima acumulada de inundación (Copernicus GFM, excluyendo agua permanente JRC) cruzada con población por fracción de píxel (WorldPop R2025A 2026), infraestructura OpenStreetMap por intersección sin buffer y cultivos anuales (ESA WorldCover 2021, clase 40).
+        </p>
+        <ul id="sources-list" class="clean-list">
+          <li><strong>Inundación:</strong> Copernicus GFM (Sentinel-1) — pendiente de corrida validada.</li>
+          <li><strong>Población:</strong> WorldPop Global2 R2025A 2026 (100 m, constrained).</li>
+          <li><strong>Infraestructura:</strong> OpenStreetMap vía HDX HOTOSM Ecuador (act. 2026-12-03).</li>
+          <li><strong>Cultivos anuales:</strong> ESA WorldCover 2021 (clase 40).</li>
+          <li><strong>Límites:</strong> INEC vía HDX COD-AB Ecuador (75 parroquias, 22 cantones).</li>
+        </ul>
+        <p class="validation-box" id="validation-text">
+          <strong>Validación (MVP 6):</strong> comparación del método GFM frente a Copernicus EMS Rapid Mapping EMSR936 (Milagro, Guayas) y chequeo cualitativo frente a EMSR939 (San Vicente, Manabí) — pendiente de ejecución.
+        </p>
+      </div>
+
+      <div class="panel">
+        <h2>Limitaciones conocidas</h2>
+        <ul id="limitations-list" class="clean-list">
+          <li>El radar Sentinel-1 subestima la inundación en zonas urbanas (agua entre edificios).</li>
+          <li>Sentinel-1 no pasa a diario: inundaciones breves pueden no quedar registradas.</li>
+          <li>Este método no detecta deslizamientos ni movimientos en masa.</li>
+          <li>No incluye cultivos permanentes (cacao, plátano) ni pastos (solo WorldCover clase 40).</li>
+        </ul>
+        <h3>Guía visual para WhatsApp (MVP 4)</h3>
+        <p>
+          Cinco tarjetas verticales (1080×1920) con recomendaciones de preparación, kit de emergencia y prevención de estafas basadas en fuentes oficiales (SNGR, ECU 911, MSP, Cruz Roja), disponibles en la carpeta <code>guia-whatsapp/imagenes/</code> del repositorio.
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <p>
+        <strong>Estimación satelital independiente, no es cifra oficial.</strong>
+        Código bajo licencia MIT · Datos producidos bajo CC-BY 4.0 · Datos de terceros según sus fuentes (Copernicus, ODbL, CC BY-IGO).
+      </p>
+      <p class="muted">
+        Repositorio privado hasta completar la validación (decisión D-001). Los resultados se remiten a la SNGR antes de su difusión pública.
+      </p>
+    </div>
+  </footer>
+
+  <script src="./app.js"></script>
+</body>
+</html>
