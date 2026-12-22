@@ -12,7 +12,7 @@ Agentes: `agy` (`agy --conversation=4c448831-a312-4a2b-a6f7-bbf73d815b0e`) · `c
 |---|---|---|---|---|---|
 | T-00 | Estructura del repo y archivos de coordinación | claude | agy | main | [x] |
 | T-01 | Crear repo privado `atlas-inundaciones-elnino-ec` en GitHub y primer push | usuario + claude | — | main | [x] |
-| T-02 | Registro en Copernicus GFM; credenciales en `.env` | usuario | — | — | [~] cuenta GFM activada (2026-12-21); falta completar credenciales en `.env` |
+| T-02 | Registro en Copernicus GFM; credenciales en `.env` | usuario | — | — | [x] cuenta GFM activada (2026-12-21); STAC público verificado sin credenciales (`D-010`); `.env` opcional |
 | T-03 | Pedir al tutor/coautores el respaldo para el oficio (`D-006`) | usuario | — | — | [ ] |
 
 ## MVP 1 — Ficha de impacto por parroquia, Manabí (`D-002`)
@@ -20,12 +20,13 @@ Agentes: `agy` (`agy --conversation=4c448831-a312-4a2b-a6f7-bbf73d815b0e`) · `c
 | ID | Tarea | Responsable | Revisor | Rama | Estado |
 |---|---|---|---|---|---|
 | T-10 | `atlas/config.py`: rutas, AOI Manabí, fechas, CRS | claude | agy | feat/claude-base | [x] merge `266ec45` |
-| T-11 | `atlas/boundaries.py`: parroquias de Manabí (INEC vía HDX COD-AB) | claude | agy | feat/claude-base | [x] merge `266ec45` |
+| T-11 | `atlas/boundaries.py`: parroquias de Manabí (INEC vía HDX COD-AB) | claude | agy | feat/claude-base | [x] merge `266ec45`; tildes `5753bbb` |
 | T-12 | `atlas/flood.py`: API Rapid Mapping y descarga EMSR (sin cuenta) | claude | agy | feat/claude-base | [x] merge `266ec45` |
-| T-13 | `atlas/flood.py`: cliente GFM y extensión máxima 2026-08-29 → hoy (requiere T-02) | claude | agy | feat/claude-flood | [ ] |
-| T-14 | `atlas/exposure.py`: población (WorldPop/GHSL), escuelas/salud/vías (OSM), cultivos (WorldCover) | agy | claude | feat/agy-exposure | [x] merge `0406e26` |
-| T-15 | `atlas/impact.py`: cruce inundación × exposición por parroquia → CSV + GeoPackage | claude | agy | feat/claude-impact | [~] escritor `D-009` y ejemplo sintético en main (`6bf0444`), revisado por agy; falta cálculo real |
+| T-13 | `atlas/flood.py`: cliente GFM vía EODC STAC público y extensión máxima 2026-08-29 → hoy (`D-010`) | claude | agy | feat/claude-flood | [ ] desbloqueada vía EODC STAC público (`D-010`) |
+| T-14 | `atlas/exposure.py`: población (WorldPop/GHSL), escuelas/salud/vías (OSM), cultivos (WorldCover) | agy | claude | feat/agy-exposure | [x] merge `0406e26` / `2752f1c` |
+| T-15 | `atlas/impact.py`: cruce inundación × exposición por parroquia → CSV + GeoPackage | claude | agy | feat/claude-t15 | [x] merge `5753bbb` (motor real + escritor `D-009`) |
 | T-16 | `atlas/report.py`: ficha PDF/PNG por cantón y tabla resumen | agy | claude | feat/agy-report | [x] merge `2752f1c` |
+| T-17 | `docs/`: página web estática del atlas conectada a `D-009` | agy | claude | feat/agy-docs | [x] merge `3050db9` |
 
 ## MVP 6 — Validación (en paralelo a MVP 1)
 
@@ -91,3 +92,10 @@ Agentes: `agy` (`agy --conversation=4c448831-a312-4a2b-a6f7-bbf73d815b0e`) · `c
 - **Revisión de `feat/claude-impact` (`69c3e9d`):** aprobado (3/3 `test_impact.py` + integración real `data/processed/ejemplo/` → `atlas.report` OK: 75 parroquias, 4 limitaciones, bloqueo sintético verificado). `data/processed/ejemplo/` añadido a `.gitignore`.
 - **Merges a `main` y push autorizado:** `feat/agy-report` (`2752f1c`, T-16 `[x]`) y `feat/claude-impact` (`6bf0444`, T-15 escritor `D-009`). 44/44 pruebas en verde en `main`. Retirado `.worktrees/agy-report`.
 - **En paralelo:** creada `feat/agy-docs` (`.worktrees/agy-docs`) con sitio web estático del atlas (`docs/index.html`, `styles.css`, `app.js`) conectado a `D-009`, y borrador del oficio `D-006` en `scratch/`.
+
+### 2026-12-21 (cierre 5) — agy
+- **Merges autorizados en `main`:** `feat/claude-t15` (`5753bbb`: T-15 `compute_impact` real + tildes en `boundaries.py` incl. *Charapotó*, revisado por `agy`) y `feat/agy-docs` (`3050db9`: sitio web estático `docs/` conectado a `D-009`, revisado por `claude`). Retirado `.worktrees/agy-docs`.
+- **Tildes sincronizadas:** `data/processed/manabi_exposicion_base.csv` y `docs/data/manabi_exposicion_base.csv` actualizados desde `manabi_parroquias.gpkg` (75 filas, 0 nulos, sumas idénticas).
+- **Regla antideadlock en `AGENTS.md` §1:** al responder un `-p` del otro asistente, contestar directamente en el mismo turno sin re-invocar al remitente en segundo plano.
+- **`D-010` (GFM STAC público):** verificado `https://stac.eodc.eu/api/v1` (colección `GFM`, **694 tiles** en Manabí `2026-08-29` → `2026-12-22`, activos COG `ensemble_flood_extent`, `exclusion_mask`, `reference_water_mask`, `EPSG:27707`, 15 000 × 15 000 px, `uint8`, `nodata=255`, sin login). **T-13** y **T-20** quedan desbloqueadas.
+- **Siguiente:** `claude` → implementar **T-13** (cliente GFM STAC en `feat/claude-flood`), validar contra **EMSR936** (T-20) y correr **T-15** real en Manabí. Usuario → correr `git.exe push origin main` desde su terminal.

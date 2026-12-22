@@ -22,7 +22,7 @@ ante la intensificación esperada en febrero–marzo de 2027.
 
 | Qué | Fuente | Acceso |
 |---|---|---|
-| Extensión de inundación (Sentinel-1) | [Copernicus GFM](https://global-flood.emergency.copernicus.eu/technical-information/glofas-gfm) | API, registro gratuito |
+| Extensión de inundación (Sentinel-1) | [Copernicus GFM](https://global-flood.emergency.copernicus.eu/technical-information/glofas-gfm) | EODC STAC API público (sin registro); API REST como respaldo (`D-010`) |
 | Referencia para validar | Copernicus EMS Rapid Mapping (EMSR939, EMSR936) | descarga por activación |
 | Agua permanente, cobertura del suelo | JRC Global Surface Water, ESA WorldCover | Planetary Computer (STAC) |
 | Población | WorldPop R2025A 2026 (100 m, constrained); GHSL como respaldo | descarga |

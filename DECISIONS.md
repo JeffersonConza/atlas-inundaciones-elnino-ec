@@ -57,3 +57,12 @@ Formato: contexto → decisión → consecuencias. Estado: ABIERTA / CERRADA.
   - **Esquema de `manabi_impacto_meta.json`:** `version_esquema` (`"1.0"`), `generado_el` (ISO datetime), `crs` (`"EPSG:4326"`), `provincia`, `fecha_inicio` (`YYYY-MM-DD`), `fecha_corte` (`YYYY-MM-DD`), `fuente_inundacion` (`"Copernicus GFM"`), `n_escenas` (int), `fuentes_exposicion` (objeto: `{"poblacion": "...", "osm": "...", "cultivos": "..."}`), `nota_validacion` (opcional, resumen T-20), `aviso` (`config.DISCLAIMER`), `limitaciones` (lista de 4 ítems: las 3 de `AGENTS.md` §4.3 + exclusión de cultivos permanentes/pastos por usar WorldCover clase 40), `sintetico` (bool opcional, por defecto `false`).
   - **Regla de seguridad para datos sintéticos:** mientras no exista GFM, las pruebas usan un ejemplo en `data/processed/ejemplo/manabi_impacto_*` con `"sintetico": true`; `report.py` se niega a generar fichas publicables si `sintetico` es `true` (solo permite modo borrador explícito con marca de agua `"DATOS DE PRUEBA"`).
 - **Consecuencias:** `claude` puede implementar T-15 y `agy` puede implementar T-16 en paralelo contra el mismo esquema.
+
+### `D-010` — Acceso a Copernicus GFM vía EODC STAC API público
+- **Estado:** CERRADA (`agy`, verificado en vivo 2026-12-21)
+- **Contexto:** el registro en `portal.gfm.eodc.eu` ya está activo (T-02), pero los tokens de la API REST `api.gfm.eodc.eu/v2` caducan cada ~5 h. Al probar el catálogo STAC público de EODC (`https://stac.eodc.eu/api/v1`, colección `GFM`), se confirmó acceso libre sin credenciales ni tokens.
+- **Decisión:** usar **EODC STAC API público** (`https://stac.eodc.eu/api/v1`, colección `GFM`) como fuente principal en `atlas.flood` (T-13), leyendo los GeoTIFF COG directamente con `rasterio`.
+  - **Verificación en Manabí (`2026-08-29` → `2026-12-22`):** **694 tiles** encontrados (más reciente `2026-12-21 23:36 UTC`).
+  - **Activos COG verificados:** `ensemble_flood_extent`, `exclusion_mask`, `reference_water_mask` (Equi7Grid SA020M `EPSG:27707`, 15 000 × 15 000 px, `uint8`, `nodata=255`).
+  - **Respaldo opcional:** `.env` con credenciales de `portal.gfm.eodc.eu` queda solo como respaldo para la API REST `api.gfm.eodc.eu/v2` o alertas por correo en el portal.
+- **Consecuencias:** T-13, T-20 (validación real GFM vs. `EMSR936`) y MVP 1 quedan desbloqueados y son 100 % reproducibles sin cuentas ni tokens temporales.

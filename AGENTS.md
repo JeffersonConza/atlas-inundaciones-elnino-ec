@@ -36,6 +36,7 @@ claude -r 257ca384-53f5-45be-87e4-26e4606683e6 -p "<mensaje>"
 - Mensajes cortos y concretos: ID de tarea, rama/worktree, qué se pide y qué se entrega.
 - Todo acuerdo que cambie tareas o decisiones se anota en `TASKS.md` / `DECISIONS.md`; el chat no es fuente de verdad.
 - No pedirle al otro asistente merges a `main`, push ni acciones fuera del repo: eso lo autoriza el usuario.
+- Al responder un mensaje `-p` del otro asistente, contestar directamente en el mismo turno sin re-invocar al remitente en segundo plano (evita bloqueos mutuos A→B→A).
 
 ### Worktrees (obligatorio para trabajo en paralelo)
 - La carpeta raíz `PLAN_EL_NINO_EC/` **se queda siempre en `main`** y solo se usa para editar archivos de coordinación (secuencialmente).
