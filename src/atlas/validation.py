@@ -115,3 +115,25 @@ def read_emsr_reference(zip_path: Path | str) -> dict[str, gpd.GeoDataFrame | No
         "not_analysed": layer("notAnalysedA"),
         "footprint": layer("imageFootprintA"),
     }
+
+
+def validate_gfm(stack, reference: dict[str, gpd.GeoDataFrame | None]) -> dict[str, ExtentScores]:
+    """GFM (``gfm.GfmStack`` de la(s) misma(s) pasada(s)) frente a una delineación EMSR.
+
+    Devuelve dos evaluaciones sobre ``AOI − no analizado`` de la referencia:
+    - ``"observada"``: dentro de la huella GFM con dato válido (todo lo que el radar vio).
+    - ``"sensible"``: además fuera de la máscara de exclusión GFM (donde GFM *puede*
+      detectar agua). La diferencia entre ambas mide lo que la exclusión deja fuera.
+    """
+    from atlas import gfm
+
+    predicted = gfm.mask_to_polygons(stack.max_extent, stack.transform, stack.crs)
+    aoi = reference["aoi"]
+    out = {}
+    for name, mask in (("observada", stack.obs_days > 0), ("sensible", stack.sens_days > 0)):
+        area = gfm.mask_to_polygons(mask, stack.transform, stack.crs)
+        aoi_valid = aoi.to_crs(config.CRS_STORAGE)[["geometry"]].copy()
+        aoi_valid["geometry"] = aoi_valid.geometry.make_valid()
+        eval_area = gpd.overlay(aoi_valid, area, how="intersection", keep_geom_type=False)
+        out[name] = compare_extents(predicted, reference["flood"], eval_area, reference["not_analysed"])
+    return out
