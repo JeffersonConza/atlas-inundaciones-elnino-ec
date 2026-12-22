@@ -144,6 +144,23 @@ function renderMetadata(meta) {
   setText("period-line", `Periodo: ${meta.fecha_inicio || "2026-08-29"} → ${meta.fecha_corte || "—"}`);
   setText("generated-at", `D-009 v${meta.version_esquema || "1.0"} · ${meta.generado_el || ""}`);
   if (meta.metodologia) setText("methodology-text", meta.metodologia);
+  const scopeNote = document.getElementById("scope-note");
+  if (scopeNote) {
+    if (meta.etiqueta_alcance) {
+      scopeNote.textContent = `Alcance: ${meta.etiqueta_alcance}.`;
+      scopeNote.classList.remove("hidden");
+    } else {
+      scopeNote.classList.add("hidden");
+    }
+  }
+  const covNote = document.getElementById("coverage-note");
+  if (covNote && (meta.criterio_cobertura || meta.nota_cobertura)) {
+    const usesSens = /sensib/i.test(meta.criterio_cobertura || "");
+    const prefix = usesSens
+      ? "(!) Cobertura radar sensible menor al 50 % (máscara de exclusión GFM) → cifras probablemente subestimadas."
+      : "(!) Cobertura radar observada menor al 50 % → cifras probablemente subestimadas.";
+    covNote.textContent = meta.nota_cobertura ? `${prefix} ${meta.nota_cobertura}` : prefix;
+  }
   if (meta.nota_validacion) {
     const vBox = document.getElementById("validation-text");
     if (vBox) vBox.innerHTML = `<strong>Validación (MVP 6):</strong> ${escapeHtml(meta.nota_validacion)}`;
@@ -344,7 +361,7 @@ function renderTable() {
     if (isLow) tr.classList.add("low-cov");
 
     const slug = slugify(r.canton);
-    const badge = isLow ? '<span class="badge-low" title="Cobertura radar <50 % → cifras probablemente subestimadas">(!)</span>' : "";
+    const badge = isLow ? '<span class="badge-low" title="Cobertura radar baja (<50 %) → cifras probablemente subestimadas">(!)</span>' : "";
     const fichaCell = state.mode === "impact" && !state.synthetic
       ? `<a class="card-link" href="./fichas/ficha_${slug}.png">PNG</a><a class="card-link" href="./fichas/ficha_${slug}.pdf">PDF</a>`
       : "—";
