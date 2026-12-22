@@ -150,3 +150,28 @@ def test_compute_impact_accepts_observed_series(tmp_path):
     t = table.set_index("parroquia_codigo")
     assert t.loc["EC130150", "pct_area_observada"] == 80.0
     assert bool(t.loc["EC130151", "cobertura_baja"]) and t.loc["EC130250", "pct_area_observada"] == 0.0
+
+
+def test_sensitive_column_drives_low_coverage(tmp_path):
+    """D-011: con pct_area_sensible, cobertura_baja = sensible < 50 y se conserva pct_area_observada."""
+    flood = gpd.GeoDataFrame(geometry=[box(-80.49, -1.09, -80.46, -1.06)], crs="EPSG:4326")
+    sens = pd.Series({"EC130150": 60.0, "EC130151": 10.0, "EC130250": 49.9})
+    table, _ = impact.compute_impact(
+        _parroquias(), flood, _exposure(), population_raster=_pop_raster(tmp_path), sensible=sens
+    )
+    t = table.set_index("parroquia_codigo")
+    cols = list(table.columns)
+    assert cols.index("pct_area_sensible") == cols.index("pct_area_observada") + 1
+    assert (t["pct_area_observada"] == 100.0).all()
+    assert t["cobertura_baja"].tolist() == [False, True, True]
+
+
+def test_write_package_extra_layer(tmp_path):
+    import pyogrio
+
+    parr = _parroquias()
+    table, flood = impact.synthetic_package(parr, _exposure())
+    emsr = gpd.GeoDataFrame({"evento": ["EMSR939"]}, geometry=[box(-80.48, -1.08, -80.47, -1.07)], crs="EPSG:4326")
+    paths = impact.write_package(table, flood, {}, tmp_path, extra_layers={impact.LAYER_EMSR: emsr})
+    layers = [name for name, _ in pyogrio.list_layers(paths["gpkg"])]
+    assert layers == [impact.LAYER_PARROQUIAS, impact.LAYER_FLOOD, impact.LAYER_EMSR]

@@ -27,6 +27,7 @@ SCHEMA_VERSION = "1.0"
 PREFIX = "manabi_impacto"
 LAYER_PARROQUIAS = "parroquias"
 LAYER_FLOOD = "inundacion_max"
+LAYER_EMSR = "inundacion_emsr"  # capa complementaria opcional (D-011)
 LOW_COVERAGE_PCT = 50.0
 
 LIMITACIONES = [
@@ -46,6 +47,12 @@ METRIC_COLUMNS = [
     "escuelas_total", "escuelas_expuestas", "salud_total", "salud_expuestos",
     "vias_total_km", "vias_expuestas_km", "cultivos_total_ha", "cultivos_expuestos_ha",
 ]
+# Columna opcional (D-011): si existe, define ``cobertura_baja`` en vez de pct_area_observada
+SENSITIVE_COLUMN = "pct_area_sensible"
+LIMITACION_SENSIBLE = (
+    "GFM solo detecta agua fuera de su máscara de exclusión (relieve alto sobre el drenaje, "
+    "vegetación densa, zonas urbanas, sombra de radar): las cifras son un mínimo detectado en llanuras."
+)
 INT_COLUMNS = ["n_observaciones", "escuelas_total", "escuelas_expuestas", "salud_total", "salud_expuestos"]
 
 
@@ -61,13 +68,17 @@ def finalize_table(df: pd.DataFrame) -> pd.DataFrame:
     out = df.copy()
     out["pct_inundada"] = pct(out["area_inundada_km2"], out["area_km2"])
     out["pct_poblacion_expuesta"] = pct(out["poblacion_expuesta"], out["poblacion_total"])
-    out["cobertura_baja"] = out["pct_area_observada"].astype(float) < LOW_COVERAGE_PCT
+    coverage_col = SENSITIVE_COLUMN if SENSITIVE_COLUMN in out else "pct_area_observada"
+    out["cobertura_baja"] = out[coverage_col].astype(float) < LOW_COVERAGE_PCT
     for col in INT_COLUMNS:
         out[col] = out[col].round().astype(int)
     missing = [c for c in BASE_COLUMNS + METRIC_COLUMNS if c not in out.columns]
     if missing:
         raise ValueError(f"Faltan columnas D-009: {missing}")
-    return out[BASE_COLUMNS + METRIC_COLUMNS + (["geometry"] if "geometry" in out else [])]
+    metrics = list(METRIC_COLUMNS)
+    if SENSITIVE_COLUMN in out:
+        metrics.insert(metrics.index("pct_area_observada") + 1, SENSITIVE_COLUMN)
+    return out[BASE_COLUMNS + metrics + (["geometry"] if "geometry" in out else [])]
 
 
 def write_package(
@@ -76,8 +87,9 @@ def write_package(
     metadata: dict,
     out_dir: Path | str,
     prefix: str = PREFIX,
+    extra_layers: dict[str, gpd.GeoDataFrame] | None = None,
 ) -> dict[str, Path]:
-    """Escribe CSV + GPKG (2 capas) + JSON según ``D-009``."""
+    """Escribe CSV + GPKG (2 capas + ``extra_layers`` opcionales, p. ej. ``inundacion_emsr``) + JSON."""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     table = finalize_table(table).to_crs(config.CRS_STORAGE)
@@ -92,6 +104,8 @@ def write_package(
     paths["gpkg"].unlink(missing_ok=True)
     table.to_file(paths["gpkg"], layer=LAYER_PARROQUIAS, driver="GPKG")
     flood.to_file(paths["gpkg"], layer=LAYER_FLOOD, driver="GPKG")
+    for name, layer in (extra_layers or {}).items():
+        layer.to_crs(config.CRS_STORAGE).to_file(paths["gpkg"], layer=name, driver="GPKG")
 
     meta = {
         "version_esquema": SCHEMA_VERSION,
@@ -299,6 +313,7 @@ def compute_impact(
     observed: gpd.GeoDataFrame | pd.Series | None = None,
     permanent_water: gpd.GeoDataFrame | None = None,
     n_observaciones: int | pd.Series = 0,
+    sensible: pd.Series | None = None,
 ) -> tuple[gpd.GeoDataFrame, gpd.GeoDataFrame]:
     """Tabla D-009 (todas las parroquias) y capa ``inundacion_max`` disuelta.
 
@@ -306,6 +321,8 @@ def compute_impact(
     ``observed`` es el área que el sensor pudo observar (p. ej. huella GFM menos la
     máscara de exclusión); si es ``None`` se asume 100 % observada. También acepta una
     ``Series`` ya calculada (% observado por ``parroquia_codigo``, p. ej. de ``gfm.zonal_stats``).
+    ``sensible`` (opcional, ``D-011``): % del área donde el sensor *puede* detectar agua; si se
+    entrega, se agrega ``pct_area_sensible`` y define ``cobertura_baja``.
     """
     from atlas import exposure
 
@@ -326,6 +343,8 @@ def compute_impact(
         table["pct_area_observada"] = observed.reindex(table.index).fillna(0.0).astype(float)
     else:
         table["pct_area_observada"] = observed_pct(parroquias, observed).reindex(table.index)
+    if sensible is not None:
+        table[SENSITIVE_COLUMN] = sensible.reindex(table.index).fillna(0.0).astype(float)
     table["n_observaciones"] = (
         n_observaciones.reindex(table.index).fillna(0) if isinstance(n_observaciones, pd.Series) else n_observaciones
     )
