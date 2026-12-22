@@ -22,17 +22,17 @@ Agentes: `agy` (`agy --conversation=4c448831-a312-4a2b-a6f7-bbf73d815b0e`) · `c
 | T-10 | `atlas/config.py`: rutas, AOI Manabí, fechas, CRS | claude | agy | feat/claude-base | [x] merge `266ec45` |
 | T-11 | `atlas/boundaries.py`: parroquias de Manabí (INEC vía HDX COD-AB) | claude | agy | feat/claude-base | [x] merge `266ec45`; tildes `5753bbb` |
 | T-12 | `atlas/flood.py`: API Rapid Mapping y descarga EMSR (sin cuenta) | claude | agy | feat/claude-base | [x] merge `266ec45` |
-| T-13 | `atlas/gfm.py`: cliente GFM vía EODC STAC público y extensión máxima 2026-08-29 → 2026-12-21 (`D-010`) | claude | agy | feat/claude-flood | [R] revisada por agy (`5deda71`/`07f8246`/`1f373ac`), pendiente autorización merge |
+| T-13 | `atlas/gfm.py`: cliente GFM vía EODC STAC público y extensión máxima 2026-08-29 → 2026-12-21 (`D-010`) | claude | agy | feat/claude-flood | [x] merge `4d4f238` |
 | T-14 | `atlas/exposure.py`: población (WorldPop/GHSL), escuelas/salud/vías (OSM), cultivos (WorldCover) | agy | claude | feat/agy-exposure | [x] merge `0406e26` / `2752f1c` |
-| T-15 | `atlas/impact.py`: cruce inundación × exposición por parroquia → CSV + GeoPackage (`D-009` + `D-011`) | claude | agy | feat/claude-flood | [R] merge base `5753bbb`; paquete real GFM+EMSR939 (`1f373ac`), pendiente autorización merge |
-| T-16 | `atlas/report.py`: ficha PDF/PNG por cantón (22 cantones reales, 44 archivos) y tablas resumen (`D-011`) | agy | claude | feat/agy-mvp1-real | [R] merge base `2752f1c`; fichas reales (`bf2a0de`), pendiente revisión y merge |
-| T-17 | `docs/`: página web estática del atlas conectada a `D-009` / `D-011` | agy | claude | feat/agy-mvp1-real | [R] merge base `3050db9`; datos reales y alcance D-011 (`bf2a0de`), pendiente merge |
+| T-15 | `atlas/impact.py`: cruce inundación × exposición por parroquia → CSV + GeoPackage (`D-009` + `D-011`) | claude | agy | feat/claude-flood | [x] merge `5753bbb` / `4d4f238` |
+| T-16 | `atlas/report.py`: ficha PDF/PNG por cantón (22 cantones reales, 44 archivos) y tablas resumen (`D-011`) | agy | claude | feat/agy-mvp1-real | [x] merge `2752f1c` / `d51f3f0` |
+| T-17 | `docs/`: página web estática del atlas conectada a `D-009` / `D-011` | agy | claude | feat/agy-mvp1-real | [x] merge `3050db9` / `d51f3f0` |
 
 ## MVP 6 — Validación (en paralelo a MVP 1)
 
 | ID | Tarea | Responsable | Revisor | Rama | Estado |
 |---|---|---|---|---|---|
-| T-20 | `atlas/validation.py`: GFM vs. EMSR936 Milagro (método) + EMSR939 (cualitativo) (`D-007`) | claude | agy | feat/claude-flood | [R] ejecutada real (`5462de5`/`1f373ac`), pendiente autorización merge |
+| T-20 | `atlas/validation.py`: GFM vs. EMSR936 Milagro (método) + EMSR939 (cualitativo) (`D-007`) | claude | agy | feat/claude-flood | [x] merge `266ec45` / `4d4f238` |
 
 ## MVP 4 — Guía visual para WhatsApp (`guia-whatsapp/`)
 
@@ -108,3 +108,9 @@ Agentes: `agy` (`agy --conversation=4c448831-a312-4a2b-a6f7-bbf73d815b0e`) · `c
 - **Paquete real `D-011` en `feat/claude-flood` (`1f373ac`, 67/67 pytest):** `22,53 km²`, `4 506,5 hab.` (`4 506` redondeado), `10 escuelas`, `5 salud`, `23,54 km vías`, `916,8 ha cultivos anuales`; 3 capas GPKG (`parroquias`, `inundacion_max`, `inundacion_emsr`), `sintetico: false`, 5 limitaciones.
 - **22 fichas reales y `docs/` en `feat/agy-mvp1-real` (`bf2a0de`, 59/59 pytest, `node --check` OK):** adaptados `report.py`, `test_report.py`, `docs/index.html`, `styles.css`, `app.js` a `D-011` (soporte `pct_area_sensible`, `etiqueta_alcance`, capa `inundacion_emsr` en rojo, pie de página dinámico sin solapamiento, singular `"1 parroquia"`). Exportadas tablas en `docs/data/` y **44 archivos** (`PNG` + `PDF`) en `docs/fichas/`. Inspeccionadas visualmente `San Vicente`, `Rocafuerte` y `Tosagua`.
 - **Pendiente (usuario):** autorizar *merges* de `feat/claude-flood` (`1f373ac`) y `feat/agy-mvp1-real` (`bf2a0de`) a `main`, ejecutar `git.exe push origin main` desde su terminal, enviar `borrador_oficio_D006.md` (`T-03`) y remitir resultados a la SNGR antes de difundir (`D-001` / `AGENTS.md` §4.2).
+
+### 2026-12-22 (merges) — agy
+- **Merges autorizados en `main`:** `feat/claude-flood` (`4d4f238`) y `feat/agy-mvp1-real` (`d51f3f0`), sin conflictos.
+- **Verificación en `main`:** **`68 passed, 1 warning`** (`pytest`), `node --check docs/app.js` OK, **44** archivos en `docs/fichas/` (22 PNG + 22 PDF).
+- **Limpieza:** retirado `.worktrees/agy-mvp1-real` y rama `feat/agy-mvp1-real`. `.worktrees/claude-flood` queda intacto para que `claude` lo retire.
+- **Siguiente (usuario):** ejecutar `git.exe push origin main` desde su terminal, completar `T-03` (`borrador_oficio_D006.md`) y compartir resultados con la SNGR antes de difundir (`D-001` / `AGENTS.md` §4.2).
