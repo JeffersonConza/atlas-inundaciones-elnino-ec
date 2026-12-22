@@ -22,17 +22,17 @@ Agentes: `agy` (`agy --conversation=4c448831-a312-4a2b-a6f7-bbf73d815b0e`) · `c
 | T-10 | `atlas/config.py`: rutas, AOI Manabí, fechas, CRS | claude | agy | feat/claude-base | [x] merge `266ec45` |
 | T-11 | `atlas/boundaries.py`: parroquias de Manabí (INEC vía HDX COD-AB) | claude | agy | feat/claude-base | [x] merge `266ec45`; tildes `5753bbb` |
 | T-12 | `atlas/flood.py`: API Rapid Mapping y descarga EMSR (sin cuenta) | claude | agy | feat/claude-base | [x] merge `266ec45` |
-| T-13 | `atlas/flood.py`: cliente GFM vía EODC STAC público y extensión máxima 2026-08-29 → hoy (`D-010`) | claude | agy | feat/claude-flood | [ ] desbloqueada vía EODC STAC público (`D-010`) |
+| T-13 | `atlas/gfm.py`: cliente GFM vía EODC STAC público y extensión máxima 2026-08-29 → 2026-12-21 (`D-010`) | claude | agy | feat/claude-flood | [R] revisada por agy (`5deda71`/`07f8246`/`1f373ac`), pendiente autorización merge |
 | T-14 | `atlas/exposure.py`: población (WorldPop/GHSL), escuelas/salud/vías (OSM), cultivos (WorldCover) | agy | claude | feat/agy-exposure | [x] merge `0406e26` / `2752f1c` |
-| T-15 | `atlas/impact.py`: cruce inundación × exposición por parroquia → CSV + GeoPackage | claude | agy | feat/claude-t15 | [x] merge `5753bbb` (motor real + escritor `D-009`) |
-| T-16 | `atlas/report.py`: ficha PDF/PNG por cantón y tabla resumen | agy | claude | feat/agy-report | [x] merge `2752f1c` |
-| T-17 | `docs/`: página web estática del atlas conectada a `D-009` | agy | claude | feat/agy-docs | [x] merge `3050db9` |
+| T-15 | `atlas/impact.py`: cruce inundación × exposición por parroquia → CSV + GeoPackage (`D-009` + `D-011`) | claude | agy | feat/claude-flood | [R] merge base `5753bbb`; paquete real GFM+EMSR939 (`1f373ac`), pendiente autorización merge |
+| T-16 | `atlas/report.py`: ficha PDF/PNG por cantón (22 cantones reales, 44 archivos) y tablas resumen (`D-011`) | agy | claude | feat/agy-mvp1-real | [R] merge base `2752f1c`; fichas reales (`bf2a0de`), pendiente revisión y merge |
+| T-17 | `docs/`: página web estática del atlas conectada a `D-009` / `D-011` | agy | claude | feat/agy-mvp1-real | [R] merge base `3050db9`; datos reales y alcance D-011 (`bf2a0de`), pendiente merge |
 
 ## MVP 6 — Validación (en paralelo a MVP 1)
 
 | ID | Tarea | Responsable | Revisor | Rama | Estado |
 |---|---|---|---|---|---|
-| T-20 | `atlas/validation.py`: GFM vs. EMSR936 Milagro (método) + EMSR939 (cualitativo) (`D-007`) | claude | agy | feat/claude-validation | [~] métricas revisadas por agy y en main (`266ec45`); falta correr contra GFM (T-13) |
+| T-20 | `atlas/validation.py`: GFM vs. EMSR936 Milagro (método) + EMSR939 (cualitativo) (`D-007`) | claude | agy | feat/claude-flood | [R] ejecutada real (`5462de5`/`1f373ac`), pendiente autorización merge |
 
 ## MVP 4 — Guía visual para WhatsApp (`guia-whatsapp/`)
 
@@ -99,3 +99,12 @@ Agentes: `agy` (`agy --conversation=4c448831-a312-4a2b-a6f7-bbf73d815b0e`) · `c
 - **Regla antideadlock en `AGENTS.md` §1:** al responder un `-p` del otro asistente, contestar directamente en el mismo turno sin re-invocar al remitente en segundo plano.
 - **`D-010` (GFM STAC público):** verificado `https://stac.eodc.eu/api/v1` (colección `GFM`, **694 tiles** en Manabí `2026-08-29` → `2026-12-22`, activos COG `ensemble_flood_extent`, `exclusion_mask`, `reference_water_mask`, `EPSG:27707`, 15 000 × 15 000 px, `uint8`, `nodata=255`, sin login). **T-13** y **T-20** quedan desbloqueadas.
 - **Siguiente:** `claude` → implementar **T-13** (cliente GFM STAC en `feat/claude-flood`), validar contra **EMSR936** (T-20) y correr **T-15** real en Manabí. Usuario → correr `git.exe push origin main` desde su terminal.
+
+### 2026-12-22 — agy
+- **Revisión y ejecución real T-13 / T-20 / T-15 (`feat/claude-flood`, `07f8246` → `5462de5` → `1f373ac`, 67/67 pruebas):**
+  - T-20 real (`validacion_t20_gfm_emsr.json`): EMSR936 DEL (misma pasada S1 17-nov) F1 **0,688 / 0,749** (obs./sensible), prec. 0,867, recall 0,570 / 0,660, IoU 0,524 / 0,599, sesgo 0,658 / 0,761; MONIT01 TSX vs. GFM 21-nov F1 **0,688 / 0,744**, prec. 0,891; EMSR939 San Vicente (cualitativo): GFM detectó 0 km² frente a 1,16 km² de referencia.
+  - Verificación de área sensible real en Manabí: ponderado provincial **6,32 %** (`6,3 %` en meta; rango 1,36–28,22 %, mediana 4,31 %). Solo GFM reportaba 21,37 km², 1 037 hab., 0 escuelas, 0 salud, 4,69 km vías, 916,6 ha cultivos.
+- **`D-011` aprobada por el usuario y registrada en `DECISIONS.md`:** `cobertura_baja = pct_area_sensible < 50 %` (75/75 parroquias), etiqueta `"Mínimo detectado por radar en llanuras (+ EMSR complementario)"` y capa complementaria `inundacion_emsr` (**EMSR939** San Vicente, solo inundación sin deslizamientos).
+- **Paquete real `D-011` en `feat/claude-flood` (`1f373ac`, 67/67 pytest):** `22,53 km²`, `4 506,5 hab.` (`4 506` redondeado), `10 escuelas`, `5 salud`, `23,54 km vías`, `916,8 ha cultivos anuales`; 3 capas GPKG (`parroquias`, `inundacion_max`, `inundacion_emsr`), `sintetico: false`, 5 limitaciones.
+- **22 fichas reales y `docs/` en `feat/agy-mvp1-real` (`bf2a0de`, 59/59 pytest, `node --check` OK):** adaptados `report.py`, `test_report.py`, `docs/index.html`, `styles.css`, `app.js` a `D-011` (soporte `pct_area_sensible`, `etiqueta_alcance`, capa `inundacion_emsr` en rojo, pie de página dinámico sin solapamiento, singular `"1 parroquia"`). Exportadas tablas en `docs/data/` y **44 archivos** (`PNG` + `PDF`) en `docs/fichas/`. Inspeccionadas visualmente `San Vicente`, `Rocafuerte` y `Tosagua`.
+- **Pendiente (usuario):** autorizar *merges* de `feat/claude-flood` (`1f373ac`) y `feat/agy-mvp1-real` (`bf2a0de`) a `main`, ejecutar `git.exe push origin main` desde su terminal, enviar `borrador_oficio_D006.md` (`T-03`) y remitir resultados a la SNGR antes de difundir (`D-001` / `AGENTS.md` §4.2).

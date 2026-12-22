@@ -66,3 +66,12 @@ Formato: contexto → decisión → consecuencias. Estado: ABIERTA / CERRADA.
   - **Activos COG verificados:** `ensemble_flood_extent`, `exclusion_mask`, `reference_water_mask` (Equi7Grid SA020M `EPSG:27707`, 15 000 × 15 000 px, `uint8`, `nodata=255`).
   - **Respaldo opcional:** `.env` con credenciales de `portal.gfm.eodc.eu` queda solo como respaldo para la API REST `api.gfm.eodc.eu/v2` o alertas por correo en el portal.
 - **Consecuencias:** T-13, T-20 (validación real GFM vs. `EMSR936`) y MVP 1 quedan desbloqueados y son 100 % reproducibles sin cuentas ni tokens temporales.
+
+### `D-011` — Criterio de cobertura sensible, alcance "mínimo en llanuras" y capa complementaria EMSR
+- **Estado:** CERRADA (usuario, 2026-12-22)
+- **Contexto:** al ejecutar T-13, T-20 y T-15 reales en Manabí (`2026-08-29` → `2026-12-21`, 47 fechas), `obs_days > 0` cubre el 95,5–100 % de cada parroquia (`0/75` en cobertura baja), pero el área donde GFM realmente puede detectar agua fuera de su máscara de exclusión (`sens_days > 0`) es solo el **6,32 % de Manabí** (1,36–28,22 % por parroquia, mediana 4,31 %; `75/75` bajo el umbral del 50 %). En T-20, GFM frente a `EMSR936` (Milagro) obtiene precisión 0,87–0,89 y F1 0,69/0,75 (subestima 25–35 %), mientras en `EMSR939` (San Vicente, crecida súbita urbana del 8-dic) GFM detecta 0 km² frente a 1,16 km² de referencia (~3 470 hab. y 10 escuelas).
+- **Decisión:**
+  1. **`cobertura_baja` según área sensible:** marcar `cobertura_baja = True` cuando `pct_area_sensible < 50 %` (en lugar de `pct_area_observada < 50 %`). Conservar ambas columnas (`pct_area_observada` y `pct_area_sensible`) en los datos de salida.
+  2. **Etiquetado explícito de alcance:** presentar los indicadores agregados como **"Mínimo detectado por radar en llanuras (+ EMSR complementario)"**, evitando sugerir cobertura total o contradecir cifras oficiales de la SNGR (`AGENTS.md` §4.2).
+  3. **Capa complementaria EMSR:** cuando exista una delineación oficial de Copernicus EMS Rapid Mapping dentro de Manabí (p. ej. polígonos de inundación de **`EMSR939` San Vicente**, excluyendo deslizamientos), integrarla como capa complementaria junto a GFM (columna `fuente` / capa `inundacion_emsr` en el `.gpkg` e incorporada a las métricas de impacto de las parroquias afectadas, dejando trazabilidad explícita en `manabi_impacto_meta.json`).
+- **Consecuencias:** se actualizan `impact.py` / paquete `D-009` real (`claude`, `feat/claude-flood`) y `report.py` / `docs/` (`agy`, `feat/agy-mvp1-real`) antes de generar las 22 fichas cantonales definitivas.
