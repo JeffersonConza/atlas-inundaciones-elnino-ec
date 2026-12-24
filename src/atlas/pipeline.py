@@ -24,6 +24,7 @@ from datetime import date
 from pathlib import Path
 
 import geopandas as gpd
+import numpy as np
 import pandas as pd
 from rasterio import features
 
@@ -234,12 +235,40 @@ def summary(processed_dir: Path | None = None) -> str:
     )
 
 
+def figures_changed(previous_csv: Path | str, current_csv: Path | str, tol: float = 1e-6) -> bool:
+    """¿Cambiaron las cifras de impacto? Compara con tolerancia (no texto exacto).
+
+    Distintas versiones de GEOS/PROJ dan diferencias de ~1e-12 que no son datos nuevos;
+    sin esta tolerancia la Action abriría un PR cada semana aunque no haya pasadas nuevas.
+    """
+    prev_path, cur_path = Path(previous_csv), Path(current_csv)
+    if not prev_path.exists():
+        return True
+    prev = pd.read_csv(prev_path).set_index("parroquia_codigo").sort_index()
+    cur = pd.read_csv(cur_path).set_index("parroquia_codigo").sort_index()
+    if list(prev.columns) != list(cur.columns) or not prev.index.equals(cur.index):
+        return True
+    num = prev.select_dtypes("number").columns
+    other = prev.columns.difference(num)
+    if not prev[other].equals(cur[other]):
+        return True
+    a, b = prev[num].to_numpy(dtype=float), cur[num].to_numpy(dtype=float)
+    return not np.allclose(a, b, rtol=tol, atol=tol, equal_nan=True)
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Actualiza el atlas de inundaciones de Manabí.")
     parser.add_argument("--hasta", type=date.fromisoformat, default=date.today(), help="Fecha de corte (AAAA-MM-DD)")
     parser.add_argument("--sin-fichas", action="store_true", help="No regenerar las fichas PNG/PDF")
     parser.add_argument("--usar-cache", action="store_true", help="Reutilizar el acumulado GFM si ya cubre el corte")
+    parser.add_argument("--comparar", metavar="CSV_ANTERIOR",
+                        help="Solo compara: sale con código 0 si las cifras cambiaron respecto a CSV_ANTERIOR, 1 si no")
     args = parser.parse_args(argv)
+    if args.comparar:
+        current = config.PROJECT_ROOT / "data" / "processed" / "manabi_impacto_parroquias.csv"
+        changed = figures_changed(args.comparar, current)
+        print("Cifras de impacto con cambios." if changed else "Sin cambios en las cifras de impacto.")
+        raise SystemExit(0 if changed else 1)
 
     t0 = time.time()
     run_impact(args.hasta, refresh_stack=not args.usar_cache, progress=True)

@@ -69,3 +69,18 @@ def test_emsr_layer_has_event_columns(monkeypatch, tmp_path):
     layer = pipeline.emsr_complementary_layer()
     assert list(layer.columns) == ["evento", "fuente", "fecha_imagen", "geometry"]
     assert layer["evento"].tolist() == ["EMSR999"]
+
+
+def test_figures_changed_ignores_numeric_noise(tmp_path):
+    base = pd.DataFrame({"parroquia_codigo": ["A", "B"], "parroquia": ["A", "B"],
+                         "area_inundada_km2": [0.04157397157006176, 0.0], "cobertura_baja": [True, True]})
+    prev, cur = tmp_path / "prev.csv", tmp_path / "cur.csv"
+    base.to_csv(prev, index=False)
+    noisy = base.assign(area_inundada_km2=[0.04157397157001494, 0.0])
+    noisy.to_csv(cur, index=False)
+    assert pipeline.figures_changed(prev, cur) is False
+    base.assign(area_inundada_km2=[0.05, 0.0]).to_csv(cur, index=False)
+    assert pipeline.figures_changed(prev, cur) is True
+    base.assign(cobertura_baja=[True, False]).to_csv(cur, index=False)
+    assert pipeline.figures_changed(prev, cur) is True
+    assert pipeline.figures_changed(tmp_path / "no_existe.csv", cur) is True
