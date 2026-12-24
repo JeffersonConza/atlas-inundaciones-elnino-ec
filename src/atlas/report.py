@@ -138,7 +138,7 @@ class ReportMetadata:
     crs: str = config.CRS_STORAGE
     sintetico: bool = False
     metodologia: str = (
-        "Extensión máxima acumulada de inundación (excluye agua permanente JRC) "
+        "Extensión máxima acumulada de inundación (Copernicus GFM; excluye el agua permanente según la máscara de referencia de GFM) "
         "cruzada con población por fracción de píxel (WorldPop), infraestructura OSM "
         "por intersección sin buffer y cultivos (ESA WorldCover clase 40)."
     )
