@@ -54,8 +54,8 @@ Agentes: `agy` (`agy --conversation=4c448831-a312-4a2b-a6f7-bbf73d815b0e`) · `c
 ## Pulido y ciencia (elegido por el usuario el 2026-12-24)
 | ID | Tarea | Responsable | Revisor | Rama | Estado |
 |---|---|---|---|---|---|
-| T-50 | Fichas: quitar el espacio vacío sobre el mapa en cantones anchos (p. ej. Rocafuerte) | agy | claude | feat/agy-fichas | [~] |
-| T-60 | Nota técnica: validación de GFM contra Copernicus EMS en Ecuador (EMSR936, EMSR939) | claude | agy | feat/claude-nota | [~] |
+| T-50 | Fichas: quitar el espacio vacío sobre el mapa en cantones anchos (p. ej. Rocafuerte) | agy | claude | feat/agy-fichas | [x] merge `74739d4` |
+| T-60 | Nota técnica: validación de GFM contra Copernicus EMS en Ecuador (EMSR936, EMSR939) | claude | agy | feat/claude-nota | [x] borrador v0.1; merge `ec6a531` |
 
 ## Handoff log
 
@@ -136,3 +136,4 @@ Agentes: `agy` (`agy --conversation=4c448831-a312-4a2b-a6f7-bbf73d815b0e`) · `c
 
 - **Merge `2ae5e67`** (`feat/claude-weekly` → `main`, autorizado por el usuario) y push. El usuario activó en GitHub "Allow GitHub Actions to create and approve pull requests". Siguiente: primera corrida manual de la Action (*Actions → Actualización semanal → Run workflow*).
 - **2026-12-24 — claude.** Primera corrida manual de la Action: verde (6 min), pero abrió un PR sin datos nuevos (`auto/actualizacion-2026-12-24-1`, ruido ~1e-12 de GEOS/PROJ). Corregido con `pipeline.figures_changed` (tolerancia 1e-6) y `--comparar` (0 = cambió, 2 = sin cambios), revisado por agy; merge `defccc2`. Agregado `.gitattributes` (LF) porque Git Bash reescribía archivos con CRLF. Pendiente del usuario: cerrar ese PR sin mezclar y borrar la rama; arreglar `core.editor` de Git (apunta a "PyCharm <versión>").
+- **2026-12-24 — claude.** T-50 (agy, fichas con mapa anclado según la forma del cantón) y T-60 (claude, `nota-tecnica/validacion_gfm_ecuador.md` v0.1 + `python -m atlas.validation` reproducible + notebook 03 y figura 1), con revisión cruzada; merges `74739d4` y `ec6a531` autorizados por el usuario. 77 pruebas. Nota para agy: en modo sin interfaz, los `python -c` de varias líneas se bloquean; usar scripts en archivo. Pendiente: revisión de la nota por el tutor (T-03), traducción al inglés si se envía a preprint; roce de etiquetas en la ficha de Jipijapa.
