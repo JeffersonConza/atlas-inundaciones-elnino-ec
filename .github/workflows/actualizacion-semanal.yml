@@ -1,0 +1,88 @@
+# MVP 3 — Actualización semanal del atlas de Manabí (D-012).
+# Rehace GFM + EMSR complementario → paquete D-009/D-011 → docs/data y fichas, y abre un PR
+# para revisión humana. Nunca publica ni mezcla a main por sí solo (AGENTS.md §4).
+name: Actualización semanal del atlas
+
+on:
+  schedule:
+    - cron: "0 12 * * 1"   # lunes 12:00 UTC = 07:00 en Ecuador
+  workflow_dispatch:
+    inputs:
+      hasta:
+        description: "Fecha de corte AAAA-MM-DD (vacío = hoy)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: actualizacion-semanal
+  cancel-in-progress: false
+
+jobs:
+  actualizar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      ATLAS_DATA_DIR: ${{ github.workspace }}/data
+      PYTHONPATH: ${{ github.workspace }}/src
+      MPLBACKEND: Agg
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Instalar dependencias
+        run: pip install -r requirements.txt
+
+      - name: Pruebas
+        run: pytest -q
+
+      # Capas de exposición y EMSR (no cambian semana a semana): se descargan una vez
+      - name: Caché de exposición y EMSR
+        uses: actions/cache@v4
+        with:
+          path: |
+            data/raw/exposure
+            data/raw/emsr
+          key: exposicion-emsr-v1
+
+      - name: Ejecutar el flujo del atlas
+        env:
+          HASTA_INPUT: ${{ inputs.hasta }}   # por env, no interpolado en el script (evita inyección)
+        run: |
+          python -m atlas.pipeline ${HASTA_INPUT:+--hasta "$HASTA_INPUT"} | tee pipeline.log
+          tail -n 2 pipeline.log | head -n 1 > resumen.txt
+
+      - name: Abrir PR con la actualización
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Solo si cambió la tabla de impacto (las fichas y generado_el cambian en cada corrida)
+          if git diff --quiet -- data/processed/manabi_impacto_parroquias.csv; then
+            echo "Sin cambios en las cifras de impacto: no se abre PR."; exit 0
+          fi
+          RESUMEN="$(cat resumen.txt)"
+          RAMA="auto/actualizacion-$(date -u +%Y-%m-%d)-${GITHUB_RUN_NUMBER}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$RAMA"
+          git add data/processed docs/data docs/fichas
+          git commit -m "Actualización semanal del atlas: ${RESUMEN:0:60}"
+          git push origin "$RAMA"
+          {
+            echo "Actualización automática (MVP 3, D-012). **Revisar antes de mezclar o difundir.**"
+            echo
+            echo "$RESUMEN"
+            echo
+            echo "- Estimación satelital independiente, no es cifra oficial."
+            echo "- Alcance: mínimo detectado por radar en llanuras (+ EMSR complementario)."
+            echo "- Antes de difundir: revisar fichas y enviar a la SNGR (AGENTS.md §4.2)."
+          } > cuerpo.md
+          gh pr create --base main --head "$RAMA" \
+            --title "Actualización semanal del atlas ($(date -u +%Y-%m-%d))" --body-file cuerpo.md
