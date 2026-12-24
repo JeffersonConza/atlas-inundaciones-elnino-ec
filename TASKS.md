@@ -47,7 +47,7 @@ Agentes: `agy` (`agy --conversation=4c448831-a312-4a2b-a6f7-bbf73d815b0e`) · `c
 
 | ID | Tarea | Responsable | Revisor | Rama | Estado |
 |---|---|---|---|---|---|
-| T-40 | `atlas/pipeline.py` + GitHub Action semanal (PR para revisión humana) | claude | agy | feat/claude-weekly | [~] |
+| T-40 | `atlas/pipeline.py` + GitHub Action semanal (PR para revisión humana) | claude | agy | feat/claude-weekly | [x] revisado por agy; merge `2ae5e67` |
 
 ---
 
@@ -128,3 +128,4 @@ Agentes: `agy` (`agy --conversation=4c448831-a312-4a2b-a6f7-bbf73d815b0e`) · `c
 - **T-40 / `D-012` (MVP 3):** `src/atlas/pipeline.py` (flujo completo y CLI), pruebas `tests/test_pipeline.py`, `.github/workflows/actualizacion-semanal.yml` (lunes 07:00 Ecuador → PR `auto/actualizacion-*`) y notebook 02 simplificado; corrida local con corte de hoy en `feat/claude-weekly`.
 - **Pendiente usuario:** activar en GitHub "Allow GitHub Actions to create and approve pull requests"; respaldo del tutor (T-03).
 
+- **Merge `2ae5e67`** (`feat/claude-weekly` → `main`, autorizado por el usuario) y push. El usuario activó en GitHub "Allow GitHub Actions to create and approve pull requests". Siguiente: primera corrida manual de la Action (*Actions → Actualización semanal → Run workflow*).
