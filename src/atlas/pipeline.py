@@ -262,13 +262,13 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--sin-fichas", action="store_true", help="No regenerar las fichas PNG/PDF")
     parser.add_argument("--usar-cache", action="store_true", help="Reutilizar el acumulado GFM si ya cubre el corte")
     parser.add_argument("--comparar", metavar="CSV_ANTERIOR",
-                        help="Solo compara: sale con código 0 si las cifras cambiaron respecto a CSV_ANTERIOR, 1 si no")
+                        help="Solo compara: código 0 si las cifras cambiaron respecto a CSV_ANTERIOR, 2 si no (1 = error)")
     args = parser.parse_args(argv)
     if args.comparar:
         current = config.PROJECT_ROOT / "data" / "processed" / "manabi_impacto_parroquias.csv"
         changed = figures_changed(args.comparar, current)
         print("Cifras de impacto con cambios." if changed else "Sin cambios en las cifras de impacto.")
-        raise SystemExit(0 if changed else 1)
+        raise SystemExit(0 if changed else 2)
 
     t0 = time.time()
     run_impact(args.hasta, refresh_stack=not args.usar_cache, progress=True)

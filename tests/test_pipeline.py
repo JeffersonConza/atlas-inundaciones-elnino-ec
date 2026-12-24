@@ -84,3 +84,14 @@ def test_figures_changed_ignores_numeric_noise(tmp_path):
     base.assign(cobertura_baja=[True, False]).to_csv(cur, index=False)
     assert pipeline.figures_changed(prev, cur) is True
     assert pipeline.figures_changed(tmp_path / "no_existe.csv", cur) is True
+
+
+def test_comparar_exit_codes(monkeypatch, tmp_path):
+    monkeypatch.setattr(pipeline, "figures_changed", lambda prev, cur: False)
+    with pytest.raises(SystemExit) as exc:
+        pipeline.main(["--comparar", str(tmp_path / "prev.csv")])
+    assert exc.value.code == 2
+    monkeypatch.setattr(pipeline, "figures_changed", lambda prev, cur: True)
+    with pytest.raises(SystemExit) as exc:
+        pipeline.main(["--comparar", str(tmp_path / "prev.csv")])
+    assert exc.value.code == 0
