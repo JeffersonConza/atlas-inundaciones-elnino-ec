@@ -1,0 +1,6 @@
+# Fin de línea LF en todos los entornos (Git Bash en Windows y WSL comparten esta carpeta)
+* text=auto eol=lf
+*.png binary
+*.pdf binary
+*.gpkg binary
+*.tif binary
