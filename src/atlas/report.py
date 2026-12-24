@@ -791,14 +791,6 @@ def render_canton_card(
     # --- Mapa del cantón (columna izquierda, filas 1 y 2) ---
     ax_map = fig.add_subplot(gs[1:, 0])
     ax_map.set_facecolor("#f1f5f9")
-    ax_map.set_title(
-        "Porcentaje de área inundada por parroquia",
-        fontsize=10.5,
-        fontweight="bold",
-        color="#0f172a",
-        pad=8,
-        loc="left",
-    )
 
     pct_vals = canton_gdf["pct_inundada"].astype(float).fillna(0.0)
     vmax = max(float(pct_vals.max()), 5.0)
@@ -901,14 +893,6 @@ def render_canton_card(
             },
         )
 
-    # Barra de colores horizontal
-    sm = plt.cm.ScalarMappable(cmap=cmap, norm=norm)
-    sm.set_array([])
-    cbar = fig.colorbar(sm, ax=ax_map, orientation="horizontal", fraction=0.042, pad=0.045, aspect=32)
-    cbar.ax.xaxis.set_label_position("top")
-    cbar.set_label("% de área inundada (escala cantonal)", fontsize=7.2, color="#334155", labelpad=3)
-    cbar.ax.tick_params(labelsize=6.9, colors="#334155")
-
     legend_handles = []
     if flood_gdf is not None and not flood_gdf.empty:
         legend_handles.append(
@@ -927,8 +911,73 @@ def render_canton_card(
                 label=_coverage_legend_label(metadata, canton_gdf),
             )
         )
+
+    # Anclar el mapa arriba respetando la relación de aspecto del cantón (T-50)
+    slot = gs[1:, 0].get_position(fig)
+    fig_w, fig_h = fig.get_size_inches()
+    fig.text(
+        slot.x0,
+        slot.y1 + 8.0 / (fig_h * 72.0),
+        "Porcentaje de área inundada por parroquia",
+        fontsize=10.5,
+        fontweight="bold",
+        color="#0f172a",
+        va="bottom",
+        ha="left",
+    )
+
+    leg_gap = 0.008
+    leg_h = 0.029 if legend_handles else 0.0
+    cbar_gap = 0.030
+    cbar_h = 0.019
+    cbar_bottom_pad = 0.018
+    below_h = (leg_gap + leg_h if legend_handles else 0.0) + cbar_gap + cbar_h + cbar_bottom_pad
+
+    data_w = (maxx + dx) - (minx - dx)
+    data_h = (maxy + dy) - (miny - dy)
+    data_aspect = (data_w / data_h) if data_h > 0 else 1.0
+
+    avail_w_in = slot.width * fig_w
+    avail_h_in = max((slot.height - below_h) * fig_h, 0.5)
+    if data_aspect >= avail_w_in / avail_h_in:
+        map_w_in = avail_w_in
+        map_h_in = avail_w_in / data_aspect
+    else:
+        map_h_in = avail_h_in
+        map_w_in = avail_h_in * data_aspect
+
+    map_w = map_w_in / fig_w
+    map_h = map_h_in / fig_h
+    map_x0 = slot.x0 + (slot.width - map_w) / 2.0
+    map_y0 = slot.y1 - map_h
+    ax_map.set_position([map_x0, map_y0, map_w, map_h])
+    ax_map.set_anchor("N")
+
     if legend_handles:
-        ax_map.legend(handles=legend_handles, loc="lower left", fontsize=6.5, framealpha=0.92, edgecolor="#cbd5e1")
+        fig.legend(
+            handles=legend_handles,
+            loc="upper center",
+            bbox_to_anchor=(slot.x0 + slot.width / 2.0, map_y0 - leg_gap),
+            bbox_transform=fig.transFigure,
+            ncol=min(len(legend_handles), 3),
+            fontsize=6.2,
+            frameon=True,
+            framealpha=0.95,
+            edgecolor="#cbd5e1",
+            columnspacing=1.0,
+            handlelength=1.35,
+            borderpad=0.45,
+        )
+
+    # Barra de colores horizontal inmediatamente debajo de la leyenda (o del mapa)
+    sm = plt.cm.ScalarMappable(cmap=cmap, norm=norm)
+    sm.set_array([])
+    cbar_y0 = map_y0 - (leg_gap + leg_h if legend_handles else 0.0) - cbar_gap - cbar_h
+    cax = fig.add_axes([slot.x0, cbar_y0, slot.width, cbar_h])
+    cbar = fig.colorbar(sm, cax=cax, orientation="horizontal")
+    cbar.ax.xaxis.set_label_position("top")
+    cbar.set_label("% de área inundada (escala cantonal)", fontsize=7.2, color="#334155", labelpad=3)
+    cbar.ax.tick_params(labelsize=6.9, colors="#334155")
 
     # --- Gráfico de barras horizontal (arriba derecha): población expuesta ---
     ax_bar = fig.add_subplot(gs[1, 1])

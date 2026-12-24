@@ -346,3 +346,28 @@ def test_d011_sensitive_coverage_scope_and_emsr_layer(tmp_path: Path) -> None:
         dpi=120,
     )
     assert card.exists() and card.stat().st_size > 10_000
+
+
+def test_render_canton_card_extreme_aspect_ratios(tmp_path: Path) -> None:
+    meta = _sample_metadata()
+    for name, geom in (
+        ("Ancho", box(-80.90, -1.00, -80.00, -0.70)),   # W/H ~ 3
+        ("Alto", box(-80.50, -1.50, -80.20, -0.60)),    # W/H ~ 0.33
+    ):
+        row = _sample_impact_gdf().iloc[[0]].copy()
+        row["canton"] = name
+        row["parroquia"] = name
+        row["geometry"] = [geom]
+        out = report.render_canton_card(
+            name,
+            row,
+            meta,
+            tmp_path / f"{name.lower()}.png",
+            flood_gdf=gpd.GeoDataFrame(
+                {"fuente": ["GFM"]},
+                geometry=[geom.centroid.buffer(0.05)],
+                crs=config.CRS_STORAGE,
+            ),
+            dpi=100,
+        )
+        assert out.exists() and out.stat().st_size > 5_000
