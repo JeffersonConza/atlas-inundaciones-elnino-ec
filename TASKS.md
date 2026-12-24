@@ -43,6 +43,14 @@ Agentes: `agy` (`agy --conversation=4c448831-a312-4a2b-a6f7-bbf73d815b0e`) · `c
 
 ---
 
+## MVP 3 — Actualización semanal automática (`D-012`)
+
+| ID | Tarea | Responsable | Revisor | Rama | Estado |
+|---|---|---|---|---|---|
+| T-40 | `atlas/pipeline.py` + GitHub Action semanal (PR para revisión humana) | claude | agy | feat/claude-weekly | [~] |
+
+---
+
 ## Handoff log
 
 ### 2026-12-20 — claude
@@ -114,3 +122,9 @@ Agentes: `agy` (`agy --conversation=4c448831-a312-4a2b-a6f7-bbf73d815b0e`) · `c
 - **Verificación en `main`:** **`68 passed, 1 warning`** (`pytest`), `node --check docs/app.js` OK, **44** archivos en `docs/fichas/` (22 PNG + 22 PDF).
 - **Limpieza:** retirado `.worktrees/agy-mvp1-real` y rama `feat/agy-mvp1-real`. `.worktrees/claude-flood` queda intacto para que `claude` lo retire.
 - **Siguiente (usuario):** ejecutar `git.exe push origin main` desde su terminal, completar `T-03` (`borrador_oficio_D006.md`) y compartir resultados con la SNGR antes de difundir (`D-001` / `AGENTS.md` §4.2).
+
+### 2026-12-24 — claude
+- **Limpieza (autorizada por el usuario):** borradas las 8 ramas ya mezcladas (locales) y las 4 remotas (`feat/agy-exposure`, `feat/agy-guia`, `feat/claude-base`, `feat/claude-validation`); retirado `.worktrees/claude-flood`. Mezclado `feat/agy-jrc` (`f42db4a`): la metodología cita la máscara de referencia de GFM, no JRC. `.worktrees/agy-jrc` queda para que `agy` lo retire.
+- **T-40 / `D-012` (MVP 3):** `src/atlas/pipeline.py` (flujo completo y CLI), pruebas `tests/test_pipeline.py`, `.github/workflows/actualizacion-semanal.yml` (lunes 07:00 Ecuador → PR `auto/actualizacion-*`) y notebook 02 simplificado; corrida local con corte de hoy en `feat/claude-weekly`.
+- **Pendiente usuario:** activar en GitHub "Allow GitHub Actions to create and approve pull requests"; respaldo del tutor (T-03).
+

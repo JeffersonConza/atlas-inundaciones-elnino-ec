@@ -48,9 +48,12 @@ guia-whatsapp/    guía visual de preparación (MVP 4)
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env   # completar credenciales de GFM
-jupyter lab
+PYTHONPATH=src python -m atlas.pipeline   # atlas completo con corte = hoy (~10-15 min, sin cuentas)
+jupyter lab                              # notebooks 01 (exposición) y 02 (GFM + impacto)
 ```
+
+Todas las fuentes son públicas (GFM vía EODC STAC, `D-010`); `.env` es opcional (`ATLAS_DATA_DIR`).
+Cada lunes una GitHub Action rehace el atlas y abre un PR para revisión humana (`D-012`); nada se publica sin revisar.
 
 ## Limitaciones conocidas
 

@@ -75,3 +75,12 @@ Formato: contexto → decisión → consecuencias. Estado: ABIERTA / CERRADA.
   2. **Etiquetado explícito de alcance:** presentar los indicadores agregados como **"Mínimo detectado por radar en llanuras (+ EMSR complementario)"**, evitando sugerir cobertura total o contradecir cifras oficiales de la SNGR (`AGENTS.md` §4.2).
   3. **Capa complementaria EMSR:** cuando exista una delineación oficial de Copernicus EMS Rapid Mapping dentro de Manabí (p. ej. polígonos de inundación de **`EMSR939` San Vicente**, excluyendo deslizamientos), integrarla como capa complementaria junto a GFM (columna `fuente` / capa `inundacion_emsr` en el `.gpkg` e incorporada a las métricas de impacto de las parroquias afectadas, dejando trazabilidad explícita en `manabi_impacto_meta.json`).
 - **Consecuencias:** se actualizan `impact.py` / paquete `D-009` real (`claude`, `feat/claude-flood`) y `report.py` / `docs/` (`agy`, `feat/agy-mvp1-real`) antes de generar las 22 fichas cantonales definitivas.
+
+### `D-012` — Actualización semanal automática (MVP 3) con revisión humana
+- **Estado:** CERRADA (usuario, 2026-12-24)
+- **Contexto:** con GFM público (`D-010`) el atlas se rehace sin credenciales en ~10 min; ERFEN prevé el pico de lluvias en febrero–marzo de 2027.
+- **Decisión:**
+  1. `src/atlas/pipeline.py` concentra el flujo GFM + EMSR complementario → paquete `D-009`/`D-011` → `docs/data` + 22 fichas (`python -m atlas.pipeline`). La lista de EMSR complementarios vive en `pipeline.EMSR_COMPLEMENTARIOS`.
+  2. GitHub Action `.github/workflows/actualizacion-semanal.yml`: lunes 12:00 UTC (07:00 Ecuador) y manual (`workflow_dispatch`). Corre pruebas, rehace el atlas y abre un PR en una rama `auto/actualizacion-AAAA-MM-DD`.
+  3. **Nada se publica solo:** el PR lo revisa el usuario (fichas y cifras) y lo mezcla manualmente; la difusión sigue `AGENTS.md` §4 (aviso, sin contradecir a la SNGR, envío previo a la SNGR).
+- **Consecuencias:** las ramas `auto/*` son las únicas creadas por un bot. Requiere activar en GitHub *Settings → Actions → General → "Allow GitHub Actions to create and approve pull requests"*. Usa minutos de Actions del repo privado (~15 min/semana).
