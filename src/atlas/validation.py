@@ -219,6 +219,8 @@ def agreement_layers(stack, reference: dict[str, gpd.GeoDataFrame | None], area:
     """Polígonos de acuerdo (``acierto``/``comision``/``omision``) para mapas de validación (EPSG:4326)."""
     from atlas import gfm
 
+    if area not in {"observada", "sensible"}:
+        raise ValueError(f"area debe ser 'observada' o 'sensible', no {area!r}")
     mask = stack.obs_days > 0 if area == "observada" else stack.sens_days > 0
     zone = gfm.mask_to_polygons(mask, stack.transform, stack.crs)
     zone_m = _union_metric(zone).intersection(_union_metric(reference["aoi"]))

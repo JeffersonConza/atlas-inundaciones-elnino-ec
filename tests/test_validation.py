@@ -124,3 +124,8 @@ def test_agreement_layers_classes():
     assert set(areas.index) == {"acierto", "comision", "omision"}
     assert areas["acierto"] == pytest.approx(areas["comision"], rel=0.01)
     assert areas["omision"] == pytest.approx(areas["comision"], rel=0.01)
+
+
+def test_agreement_layers_rejects_unknown_area():
+    with pytest.raises(ValueError):
+        validation.agreement_layers(object(), {}, area="sensibles")
