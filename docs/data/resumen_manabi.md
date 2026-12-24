@@ -3,7 +3,7 @@
 > **Estimación satelital independiente, no es cifra oficial.** Las cifras oficiales de emergencia corresponden a la Secretaría Nacional de Gestión de Riesgos (SNGR).
 
 - **Periodo analizado:** 2026-08-29 → 2026-12-23
-- **Generado el:** 2026-12-24T09:11:58+00:00
+- **Generado el:** 2026-12-24T10:10:22+00:00
 - **Fuentes:** Inundación: Copernicus GFM (ensemble_flood_extent, EODC STAC) + Copernicus EMS Rapid Mapping EMSR939 (San Vicente, inundación, imagen 2026-12-08) (248 escenas) · Población: WorldPop Global2 R2025A 2026, 100 m constrained · Infraestructura OSM: OpenStreetMap vía HDX HOTOSM Ecuador · Cultivos: ESA WorldCover 2021 v200 (clase 40)
 - **Metodología:** Extensión máxima acumulada de inundación (Copernicus GFM; excluye el agua permanente según la máscara de referencia de GFM) cruzada con población por fracción de píxel (WorldPop), infraestructura OSM por intersección sin buffer y cultivos (ESA WorldCover clase 40).
 - **Alcance:** Mínimo detectado por radar en llanuras (+ EMSR complementario)
