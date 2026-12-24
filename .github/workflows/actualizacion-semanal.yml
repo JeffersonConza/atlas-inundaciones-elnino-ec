@@ -53,29 +53,32 @@ jobs:
           key: exposicion-emsr-v1
 
       - name: Ejecutar el flujo del atlas
+        env:
+          HASTA_INPUT: ${{ inputs.hasta }}   # por env, no interpolado en el script (evita inyección)
         run: |
-          HASTA="${{ github.event.inputs.hasta }}"
-          python -m atlas.pipeline ${HASTA:+--hasta "$HASTA"} | tee pipeline.log
+          python -m atlas.pipeline ${HASTA_INPUT:+--hasta "$HASTA_INPUT"} | tee pipeline.log
           tail -n 2 pipeline.log | head -n 1 > resumen.txt
 
       - name: Abrir PR con la actualización
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if git diff --quiet -- data/processed docs/data docs/fichas; then
-            echo "Sin cambios en los resultados."; exit 0
+          # Solo si cambió la tabla de impacto (las fichas y generado_el cambian en cada corrida)
+          if git diff --quiet -- data/processed/manabi_impacto_parroquias.csv; then
+            echo "Sin cambios en las cifras de impacto: no se abre PR."; exit 0
           fi
-          RAMA="auto/actualizacion-$(date -u +%Y-%m-%d)"
+          RESUMEN="$(cat resumen.txt)"
+          RAMA="auto/actualizacion-$(date -u +%Y-%m-%d)-${GITHUB_RUN_NUMBER}"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -b "$RAMA"
           git add data/processed docs/data docs/fichas
-          git commit -m "Actualización semanal del atlas: $(head -c 60 resumen.txt)"
+          git commit -m "Actualización semanal del atlas: ${RESUMEN:0:60}"
           git push origin "$RAMA"
           {
             echo "Actualización automática (MVP 3, D-012). **Revisar antes de mezclar o difundir.**"
             echo
-            echo "$(cat resumen.txt)"
+            echo "$RESUMEN"
             echo
             echo "- Estimación satelital independiente, no es cifra oficial."
             echo "- Alcance: mínimo detectado por radar en llanuras (+ EMSR complementario)."
