@@ -137,3 +137,118 @@ def validate_gfm(stack, reference: dict[str, gpd.GeoDataFrame | None]) -> dict[s
         eval_area = gpd.overlay(aoi_valid, area, how="intersection", keep_geom_type=False)
         out[name] = compare_extents(predicted, reference["flood"], eval_area, reference["not_analysed"])
     return out
+
+
+# --- T-20 reproducible (T-60): GFM frente a EMSR936 y EMSR939 -----------------------
+
+#: Casos de validación. ``pasada`` fija la hora (AAAA-MM-DDTHH, UTC) de la pasada GFM;
+#: si es ``None`` se evalúan todas las pasadas del intervalo con cobertura suficiente.
+T20_CASES: list[dict] = [
+    {
+        "clave": "EMSR936_DEL_S1_2026-11-17T11", "evento": "EMSR936",
+        "producto": "EMSR936_AOI01_DEL_PRODUCT_v1.zip", "inicio": "2026-11-17", "fin": "2026-11-17",
+        "pasada": "2026-11-17T11", "modo": "por_pasada",
+        "descripcion": "Milagro (Guayas); delineación con la misma pasada Sentinel-1",
+    },
+    {
+        "clave": "EMSR936_MONIT01_TSX_2026-11-18T23", "evento": "EMSR936",
+        "producto": "EMSR936_AOI01_DEL_MONIT01_v1.zip", "inicio": "2026-11-18", "fin": "2026-11-22",
+        "pasada": None, "modo": "por_pasada",
+        "descripcion": "Milagro (Guayas); monitoreo TerraSAR-X 18-nov 23:33 UTC",
+    },
+    {
+        "clave": "EMSR939_cualitativo_GFM_2026-12-01_15", "evento": "EMSR939",
+        "producto": "EMSR939_AOI01_DEL_PRODUCT_v1.zip", "inicio": "2026-12-01", "fin": "2026-12-15",
+        "pasada": None, "modo": "maximo",
+        "descripcion": "San Vicente (Manabí); crecida súbita urbana, PlanetScope 8-dic (cualitativo)",
+    },
+]
+
+#: Fracción mínima del AOI con dato GFM válido para evaluar una pasada.
+T20_MIN_COVERAGE = 0.5
+
+
+def run_t20(out_path: Path | str | None = None, *, progress=print) -> dict:
+    """Recalcula la validación T-20 (``D-007``) y la escribe en ``validacion_t20_gfm_emsr.json``.
+
+    Estructura de salida (la que lee ``atlas.pipeline.validation_note``):
+    ``{clave: {pasada: {"observada": métricas, "sensible": métricas}}}`` para los casos
+    ``por_pasada`` y ``{clave: {"observada": ..., "sensible": ...}}`` para ``maximo``.
+    Requiere los productos EMSR en ``data/raw/emsr/<evento>/`` (``flood.download_product``).
+    """
+    import json
+    from collections import defaultdict
+    from datetime import date
+
+    from atlas import gfm
+
+    out: dict = {}
+    for case in T20_CASES:
+        ref = read_emsr_reference(config.get_raw_dir("emsr", case["evento"]) / case["producto"])
+        items = gfm.search_items(ref["aoi"], date.fromisoformat(case["inicio"]), date.fromisoformat(case["fin"]))
+        if case["modo"] == "maximo":
+            stack = gfm.build_stack(items, ref["aoi"])
+            scores = validate_gfm(stack, ref)
+            out[case["clave"]] = {n: s.as_dict() for n, s in scores.items()}
+            progress(f"{case['clave']}: {len(stack.fechas)} días, F1 observada {scores['observada'].f1:.3f}")
+            continue
+        groups: dict[str, list] = defaultdict(list)
+        for item in items:
+            groups[item.datetime.strftime("%Y-%m-%dT%H")].append(item)
+        res = {}
+        for hour, its in sorted(groups.items()):
+            if case["pasada"] and hour != case["pasada"]:
+                continue
+            stack = gfm.build_stack(its, ref["aoi"])
+            coverage = float((stack.obs_days > 0).mean())
+            if coverage < T20_MIN_COVERAGE:
+                progress(f"{case['clave']} {hour}: cobertura {coverage:.2f} → omitida")
+                continue
+            scores = validate_gfm(stack, ref)
+            res[hour] = {n: s.as_dict() for n, s in scores.items()}
+            progress(f"{case['clave']} {hour}: cobertura {coverage:.2f}, F1 observada {scores['observada'].f1:.3f}")
+        out[case["clave"]] = res
+
+    path = Path(out_path) if out_path else config.PROJECT_ROOT / "data" / "processed" / "validacion_t20_gfm_emsr.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(out, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    return out
+
+
+def agreement_layers(stack, reference: dict[str, gpd.GeoDataFrame | None], area: str = "observada") -> gpd.GeoDataFrame:
+    """Polígonos de acuerdo (``acierto``/``comision``/``omision``) para mapas de validación (EPSG:4326)."""
+    from atlas import gfm
+
+    if area not in {"observada", "sensible"}:
+        raise ValueError(f"area debe ser 'observada' o 'sensible', no {area!r}")
+    mask = stack.obs_days > 0 if area == "observada" else stack.sens_days > 0
+    zone = gfm.mask_to_polygons(mask, stack.transform, stack.crs)
+    zone_m = _union_metric(zone).intersection(_union_metric(reference["aoi"]))
+    excluded = _union_metric(reference["not_analysed"])
+    if excluded is not None:
+        zone_m = zone_m.difference(excluded)
+    pred = _union_metric(gfm.mask_to_polygons(stack.max_extent, stack.transform, stack.crs))
+    ref = _union_metric(reference["flood"])
+    empty = zone_m.difference(zone_m)
+    pred = pred.intersection(zone_m) if pred is not None else empty
+    ref = ref.intersection(zone_m) if ref is not None else empty
+    parts = {
+        "acierto": pred.intersection(ref),
+        "comision": pred.difference(ref),
+        "omision": ref.difference(pred),
+    }
+    gdf = gpd.GeoDataFrame({"clase": list(parts)}, geometry=list(parts.values()), crs=config.CRS_METRIC)
+    return gdf[~gdf.geometry.is_empty].to_crs(config.CRS_STORAGE)
+
+
+def main(argv: list[str] | None = None) -> None:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Recalcula la validación T-20 de GFM frente a EMSR (D-007).")
+    parser.add_argument("--salida", help="Ruta del JSON (por defecto data/processed/validacion_t20_gfm_emsr.json)")
+    args = parser.parse_args(argv)
+    run_t20(args.salida)
+
+
+if __name__ == "__main__":
+    main()
