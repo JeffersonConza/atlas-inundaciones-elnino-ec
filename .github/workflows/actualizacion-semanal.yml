@@ -56,6 +56,9 @@ jobs:
         env:
           HASTA_INPUT: ${{ inputs.hasta }}   # por env, no interpolado en el script (evita inyección)
         run: |
+          if [ -f data/processed/manabi_impacto_parroquias.csv ]; then
+            cp data/processed/manabi_impacto_parroquias.csv "$RUNNER_TEMP/impacto_anterior.csv"
+          fi
           python -m atlas.pipeline ${HASTA_INPUT:+--hasta "$HASTA_INPUT"} | tee pipeline.log
           tail -n 2 pipeline.log | head -n 1 > resumen.txt
 
@@ -63,10 +66,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Solo si cambió la tabla de impacto (las fichas y generado_el cambian en cada corrida)
-          if git diff --quiet -- data/processed/manabi_impacto_parroquias.csv; then
-            echo "Sin cambios en las cifras de impacto: no se abre PR."; exit 0
-          fi
+          # Solo si cambiaron las cifras (con tolerancia: el ruido numérico entre librerías no cuenta)
+          # 0 = cambiaron, 2 = sin cambios, otro = error (no se confunde un fallo con "sin cambios")
+          set +e
+          python -m atlas.pipeline --comparar "$RUNNER_TEMP/impacto_anterior.csv"
+          rc=$?
+          set -e
+          if [ "$rc" -eq 2 ]; then echo "No se abre PR."; exit 0; fi
+          if [ "$rc" -ne 0 ]; then exit "$rc"; fi
           RESUMEN="$(cat resumen.txt)"
           RAMA="auto/actualizacion-$(date -u +%Y-%m-%d)-${GITHUB_RUN_NUMBER}"
           git config user.name "github-actions[bot]"
