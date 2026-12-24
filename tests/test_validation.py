@@ -99,3 +99,28 @@ def test_validate_gfm_observed_vs_sensitive():
     assert s["observada"].recall == pytest.approx(0.5)
     assert s["sensible"].recall == pytest.approx(1.0)
     assert s["sensible"].area_eval_km2 == pytest.approx(0.02)
+
+
+def test_t20_cases_keys_match_pipeline_note():
+    keys = {c["clave"] for c in validation.T20_CASES}
+    assert {"EMSR936_DEL_S1_2026-11-17T11", "EMSR936_MONIT01_TSX_2026-11-18T23"} <= keys
+    assert all(c["modo"] in {"por_pasada", "maximo"} for c in validation.T20_CASES)
+
+
+def test_agreement_layers_classes():
+    import numpy as np
+    from affine import Affine
+
+    class Stack:  # 4 celdas: GFM marca 1-2, referencia 2-3
+        transform = Affine(D, 0, X0, 0, -D, Y0 + D)
+        crs = "EPSG:4326"
+        obs_days = np.ones((1, 4), dtype="uint8")
+        sens_days = obs_days
+        max_extent = np.array([[0, 1, 1, 0]], dtype=bool)
+
+    ref = {"flood": _gdf(_cell(2, 0, 2, 1)), "aoi": AOI, "not_analysed": None}
+    gdf = validation.agreement_layers(Stack(), ref).to_crs("EPSG:32717")
+    areas = gdf.set_index("clase").area / 1e6
+    assert set(areas.index) == {"acierto", "comision", "omision"}
+    assert areas["acierto"] == pytest.approx(areas["comision"], rel=0.01)
+    assert areas["omision"] == pytest.approx(areas["comision"], rel=0.01)
