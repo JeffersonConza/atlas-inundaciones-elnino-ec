@@ -51,6 +51,12 @@ Agentes: `agy` (`agy --conversation=4c448831-a312-4a2b-a6f7-bbf73d815b0e`) · `c
 
 ---
 
+## Pulido y ciencia (elegido por el usuario el 2026-12-24)
+| ID | Tarea | Responsable | Revisor | Rama | Estado |
+|---|---|---|---|---|---|
+| T-50 | Fichas: quitar el espacio vacío sobre el mapa en cantones anchos (p. ej. Rocafuerte) | agy | claude | feat/agy-fichas | [~] |
+| T-60 | Nota técnica: validación de GFM contra Copernicus EMS en Ecuador (EMSR936, EMSR939) | claude | agy | feat/claude-nota | [~] |
+
 ## Handoff log
 
 ### 2026-12-20 — claude
