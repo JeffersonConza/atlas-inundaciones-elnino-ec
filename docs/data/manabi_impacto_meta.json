@@ -19,7 +19,7 @@
     "GFM solo detecta agua fuera de su máscara de exclusión (relieve alto sobre el drenaje, vegetación densa, zonas urbanas, sombra de radar): las cifras son un mínimo detectado en llanuras."
   ],
   "version_esquema": "1.0",
-  "generado_el": "2026-12-24T09:11:58+00:00",
+  "generado_el": "2026-12-24T10:10:22+00:00",
   "crs": "EPSG:4326",
   "sintetico": false,
   "metodologia": "Extensión máxima acumulada de inundación (Copernicus GFM; excluye el agua permanente según la máscara de referencia de GFM) cruzada con población por fracción de píxel (WorldPop), infraestructura OSM por intersección sin buffer y cultivos (ESA WorldCover clase 40).",
