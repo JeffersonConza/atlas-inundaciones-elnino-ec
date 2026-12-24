@@ -2,23 +2,23 @@
 
 > **Estimación satelital independiente, no es cifra oficial.** Las cifras oficiales de emergencia corresponden a la Secretaría Nacional de Gestión de Riesgos (SNGR).
 
-- **Periodo analizado:** 2026-08-29 → 2026-12-21
-- **Generado el:** 2026-12-22T09:01:11+00:00
-- **Fuentes:** Inundación: Copernicus GFM (ensemble_flood_extent v4.1.1, EODC STAC) + Copernicus EMS Rapid Mapping EMSR939 (San Vicente, inundación, imagen 2026-12-08) (243 escenas) · Población: WorldPop Global2 R2025A 2026, 100 m constrained · Infraestructura OSM: OpenStreetMap vía HDX HOTOSM Ecuador (act. 2026-12-03) · Cultivos: ESA WorldCover 2021 v200 (clase 40)
-- **Metodología:** Extensión máxima acumulada de inundación (excluye agua permanente JRC) cruzada con población por fracción de píxel (WorldPop), infraestructura OSM por intersección sin buffer y cultivos (ESA WorldCover clase 40).
+- **Periodo analizado:** 2026-08-29 → 2026-12-23
+- **Generado el:** 2026-12-24T09:11:58+00:00
+- **Fuentes:** Inundación: Copernicus GFM (ensemble_flood_extent, EODC STAC) + Copernicus EMS Rapid Mapping EMSR939 (San Vicente, inundación, imagen 2026-12-08) (248 escenas) · Población: WorldPop Global2 R2025A 2026, 100 m constrained · Infraestructura OSM: OpenStreetMap vía HDX HOTOSM Ecuador · Cultivos: ESA WorldCover 2021 v200 (clase 40)
+- **Metodología:** Extensión máxima acumulada de inundación (Copernicus GFM; excluye el agua permanente según la máscara de referencia de GFM) cruzada con población por fracción de píxel (WorldPop), infraestructura OSM por intersección sin buffer y cultivos (ESA WorldCover clase 40).
 - **Alcance:** Mínimo detectado por radar en llanuras (+ EMSR complementario)
-- **Cobertura:** GFM solo puede detectar inundación en el 6,3 % del área de Manabí (fuera de su máscara de exclusión: relieve alto sobre el drenaje, vegetación densa, zonas urbanas, sombra de radar); por eso todas las parroquias con menos del 50 % de área sensible se marcan con cobertura baja. pct_area_observada (al menos una pasada válida) se conserva. Se suman los polígonos de inundación de EMSR939 (San Vicente) como capa complementaria (capa inundacion_emsr). Detalle por parroquia en manabi_gfm_cobertura.csv.
+- **Cobertura:** GFM solo puede detectar inundación en el 6,3 % del área de Manabí (fuera de su máscara de exclusión: relieve alto sobre el drenaje, vegetación densa, zonas urbanas, sombra de radar); por eso las parroquias con menos del 50 % de área sensible se marcan con cobertura baja. pct_area_observada (al menos una pasada válida) se conserva. Los polígonos de inundación EMSR se suman como capa complementaria (capa inundacion_emsr). Detalle por parroquia en manabi_gfm_cobertura.csv.
 
 ## Totales provinciales
 
 | Indicador | Total | Expuesto / inundado | % |
 |---|---:|---:|---:|
-| Superficie (km²) | 19 018,7 | 22,5 | 0,1 % |
-| Población estimada | 1 697 946 | 4 506 | 0,3 % |
+| Superficie (km²) | 19 018,7 | 22,7 | 0,1 % |
+| Población estimada | 1 697 946 | 4 516 | 0,3 % |
 | Escuelas (OSM) | 2 103 | 10 | 0,5 % |
 | Centros de salud (OSM) | 483 | 5 | 1,0 % |
 | Vías (km, OSM) | 19 320,4 | 23,5 | 0,1 % |
-| Cultivos anuales (ha, WorldCover clase 40) | 15 845,6 | 916,8 | 5,8 % |
+| Cultivos anuales (ha, WorldCover clase 40) | 15 845,6 | 921,5 | 5,8 % |
 
 Parroquias analizadas: **75** · Cantones: **22** · Parroquias con cobertura radar sensible baja (<50 %): **75**.
 
@@ -27,19 +27,19 @@ Parroquias analizadas: **75** · Cantones: **22** · Parroquias con cobertura ra
 | Cantón | Parroquias | Área inundada (km²) | % inundado | Población expuesta | Escuelas exp. | Salud exp. | Vías exp. (km) | Cultivos exp. (ha) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | San Vicente (!) | 2 | 2,4 | 0,3 % | 3 491 | 10 | 5 | 19,1 | 52,6 |
-| Tosagua (!) | 3 | 4,8 | 1,3 % | 335 | 0 | 0 | 2,0 | 278,5 |
-| Rocafuerte (!) | 1 | 4,1 | 1,5 % | 247 | 0 | 0 | 0,1 | 354,2 |
-| Sucre (!) | 3 | 1,3 | 0,2 % | 202 | 0 | 0 | 0,3 | 54,4 |
-| Chone (!) | 8 | 3,5 | 0,1 % | 63 | 0 | 0 | 1,0 | 118,5 |
-| Portoviejo (!) | 8 | 0,5 | 0,1 % | 49 | 0 | 0 | 0,3 | 41,9 |
+| Tosagua (!) | 3 | 4,8 | 1,3 % | 335 | 0 | 0 | 2,0 | 278,6 |
+| Rocafuerte (!) | 1 | 4,1 | 1,5 % | 250 | 0 | 0 | 0,1 | 358,0 |
+| Sucre (!) | 3 | 1,3 | 0,2 % | 206 | 0 | 0 | 0,3 | 54,7 |
+| Chone (!) | 8 | 3,5 | 0,1 % | 63 | 0 | 0 | 1,0 | 118,8 |
+| Portoviejo (!) | 8 | 0,6 | 0,1 % | 50 | 0 | 0 | 0,3 | 41,9 |
 | Pedernales (!) | 4 | 0,8 | 0,0 % | 37 | 0 | 0 | 0,0 | 0,2 |
-| Pichincha (!) | 3 | 3,5 | 0,3 % | 31 | 0 | 0 | 0,0 | 0,1 |
+| Pichincha (!) | 3 | 3,6 | 0,3 % | 32 | 0 | 0 | 0,0 | 0,1 |
 | Jama (!) | 1 | 0,9 | 0,2 % | 21 | 0 | 0 | 0,6 | 13,5 |
 | Santa Ana (!) | 5 | 0,1 | 0,0 % | 19 | 0 | 0 | 0,0 | 0,4 |
 | Bolívar (!) | 3 | 0,3 | 0,0 % | 7 | 0 | 0 | 0,0 | 1,6 |
+| Montecristi (!) | 2 | 0,1 | 0,0 % | 2 | 0 | 0 | 0,0 | 0,1 |
 | Manta (!) | 3 | 0,0 | 0,0 % | 1 | 0 | 0 | 0,0 | 0,0 |
 | Jipijapa (!) | 8 | 0,0 | 0,0 % | 1 | 0 | 0 | 0,0 | 0,4 |
-| Montecristi (!) | 2 | 0,1 | 0,0 % | 1 | 0 | 0 | 0,0 | 0,1 |
 | Puerto López (!) | 3 | 0,0 | 0,0 % | 1 | 0 | 0 | 0,0 | 0,0 |
 | Paján (!) | 5 | 0,0 | 0,0 % | 0 | 0 | 0 | 0,0 | 0,0 |
 | Olmedo (!) | 1 | 0,0 | 0,0 % | 0 | 0 | 0 | 0,0 | 0,3 |
