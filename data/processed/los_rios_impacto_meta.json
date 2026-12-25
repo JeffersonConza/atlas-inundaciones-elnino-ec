@@ -1,0 +1,39 @@
+{
+  "version_esquema": "1.0",
+  "generado_el": "2026-12-25T08:19:16+00:00",
+  "crs": "EPSG:4326",
+  "provincia": "Los Ríos",
+  "aviso": "Estimación satelital independiente, no es cifra oficial.",
+  "limitaciones": [
+    "El radar subestima la inundación en zonas urbanas densas (agua entre edificios).",
+    "Sentinel-1 no observa a diario: inundaciones de pocas horas pueden no registrarse.",
+    "No incluye deslizamientos de tierra.",
+    "No incluye cultivos permanentes (cacao, plátano) ni pastos (solo WorldCover clase 40).",
+    "GFM solo detecta agua fuera de su máscara de exclusión (relieve alto sobre el drenaje, vegetación densa, zonas urbanas, sombra de radar): las cifras son un mínimo detectado en llanuras.",
+    "Se excluyen del impacto las zonas con agua en el 50 % o más de las pasadas (posibles arrozales con riego o humedales, capa zonas_persistentes); en zonas arroceras parte del área restante aún puede ser riego y no inundación."
+  ],
+  "sintetico": false,
+  "fecha_inicio": "2026-08-29",
+  "fecha_corte": "2026-12-23",
+  "fuente_inundacion": "Copernicus GFM (ensemble_flood_extent, EODC STAC)",
+  "n_escenas": 240,
+  "n_dias_observacion": 39,
+  "fuentes_exposicion": {
+    "poblacion": "WorldPop Global2 R2025A 2026, 100 m constrained",
+    "osm": "OpenStreetMap vía HDX HOTOSM Ecuador",
+    "cultivos": "ESA WorldCover 2021 v200 (clase 40)"
+  },
+  "nota_validacion": "GFM frente a Copernicus EMSR936 (Milagro, Guayas). Misma pasada Sentinel-1 (17-nov-2026): F1 0,69, IoU 0,52, precisión 0,87, exhaustividad 0,57, sesgo 0,66 (área observada); F1 0,75 en el área donde GFM puede detectar agua. Frente a TerraSAR-X (18-nov) con GFM del 21-nov: F1 0,69. GFM subestima (~25-35 %) pero lo que marca es casi siempre agua real. En San Vicente (EMSR939, crecida súbita urbana del 8-dic) GFM no detectó inundación.",
+  "etiqueta_alcance": "Mínimo detectado por radar en llanuras",
+  "criterio_persistentes": "Excluidas del impacto las zonas con agua en ≥50 % de las pasadas sensibles (clase persistente de D-004; posibles arrozales o humedales, D-013)",
+  "zonas_persistentes_excluidas_km2": 147.25,
+  "criterio_cobertura": "cobertura_baja = pct_area_sensible < 50 % (D-011)",
+  "pct_area_sensible_provincia": 38.7,
+  "nota_cobertura": "GFM solo puede detectar inundación en el 38,7 % del área de Los Ríos (fuera de su máscara de exclusión: relieve alto sobre el drenaje, vegetación densa, zonas urbanas, sombra de radar); por eso las parroquias con menos del 50 % de área sensible se marcan con cobertura baja. pct_area_observada (al menos una pasada válida) se conserva. Los polígonos de inundación EMSR se suman como capa complementaria (capa inundacion_emsr). Detalle por parroquia en los_rios_gfm_cobertura.csv.",
+  "capas_gpkg": [
+    "parroquias",
+    "inundacion_max",
+    "inundacion_emsr",
+    "zonas_persistentes"
+  ]
+}

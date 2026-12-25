@@ -1,0 +1,30 @@
+{
+ "version_esquema": "1.0",
+ "generado_el": "2026-12-25T08:21:40+00:00",
+ "crs": "EPSG:4326",
+ "definicion": "recurrencia = días con inundación / días sensibles (GFM fuera de la máscara de exclusión), D-004",
+ "umbrales": {
+  "min_dias_sensibles": 10,
+  "recurrente_min_dias": 2,
+  "persistente_min_proporcion": 0.5
+ },
+ "clases": {
+  "ocasional": "1 día",
+  "recurrente": "2 días o más, < 50 % de las pasadas sensibles",
+  "persistente": "≥ 50 % de las pasadas sensibles"
+ },
+ "aviso": "Estimación satelital independiente, no es cifra oficial.",
+ "sintetico": false,
+ "limitaciones": [
+  "La recurrencia es relativa al periodo analizado (El Niño 2026–27); no es una frecuencia histórica ni un periodo de retorno.",
+  "Solo cuenta días con pasada de Sentinel-1: inundaciones que suben y bajan entre pasadas no se registran.",
+  "Solo se calcula donde GFM puede detectar agua (fuera de su máscara de exclusión): zonas urbanas, vegetación densa y relieve alto quedan fuera.",
+  "La clase persistente puede incluir cuerpos de agua estacionales o acuicultura que no están en la máscara de referencia de GFM."
+ ],
+ "provincia": "Los Ríos",
+ "fecha_inicio": "2026-08-29",
+ "fecha_corte": "2026-12-23",
+ "n_dias_observacion": 39,
+ "fuente_inundacion": "Copernicus GFM (ensemble_flood_extent + exclusion_mask, EODC STAC)",
+ "fuente_poblacion": "WorldPop Global2 R2025A 2026, 100 m constrained"
+}
