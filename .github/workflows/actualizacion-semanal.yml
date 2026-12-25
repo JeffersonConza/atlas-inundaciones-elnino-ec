@@ -1,4 +1,4 @@
-# MVP 3 — Actualización semanal del atlas de Manabí (D-012).
+# MVP 3 — Actualización semanal del atlas por provincia: Manabí, Guayas y Los Ríos (D-012, D-013).
 # Rehace GFM + EMSR complementario → paquete D-009/D-011 → docs/data y fichas, y abre un PR
 # para revisión humana. Nunca publica ni mezcla a main por sí solo (AGENTS.md §4).
 name: Actualización semanal del atlas

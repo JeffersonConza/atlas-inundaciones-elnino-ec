@@ -102,6 +102,12 @@ def test_short_summary_multiple_provinces(tmp_path):
     text = pipeline.short_summary(tmp_path, ["manabi", "los_rios", "guayas"])  # guayas sin datos: se omite
     assert text.startswith("Corte 2026-12-24: Manabí ") and " · Los Ríos " in text and "Guayas" not in text
 
+    meta = tmp_path / "los_rios_impacto_meta.json"
+    m = json.loads(meta.read_text(encoding="utf-8"))
+    m["fecha_corte"] = "2026-12-20"  # provincia con corte anterior al final: manda la fecha más reciente
+    meta.write_text(json.dumps(m), encoding="utf-8")
+    assert pipeline.short_summary(tmp_path, ["manabi", "los_rios"]).startswith("Corte 2026-12-24: ")
+
 
 def test_recurrence_summary(tmp_path):
     pd.DataFrame({"parroquia": ["A", "B"], "area_recurrente_km2": [1234.5, 0.0], "area_persistente_km2": [0.25, 0.0],

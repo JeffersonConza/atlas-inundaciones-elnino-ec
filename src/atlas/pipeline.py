@@ -268,9 +268,10 @@ def run_impact(end: date, *, refresh_stack: bool = True, progress: bool = False,
             f"GFM solo puede detectar inundación en el {pct_sens:.1f} % del área de {nombre}".replace(".", ",")
             + " (fuera de su máscara de exclusión: relieve alto sobre el drenaje, vegetación densa, zonas "
             "urbanas, sombra de radar); por eso las parroquias con menos del 50 % de área sensible se marcan "
-            "con cobertura baja. pct_area_observada (al menos una pasada válida) se conserva. Los polígonos de "
-            "inundación EMSR se suman como capa complementaria (capa inundacion_emsr). Detalle por parroquia "
-            f"en {prov}_gfm_cobertura.csv."
+            "con cobertura baja. pct_area_observada (al menos una pasada válida) se conserva. "
+            + ("Los polígonos de inundación EMSR se suman como capa complementaria (capa inundacion_emsr). "
+               if specs else "")
+            + f"Detalle por parroquia en {prov}_gfm_cobertura.csv."
         ),
         "capas_gpkg": [impact.LAYER_PARROQUIAS, impact.LAYER_FLOOD, impact.LAYER_EMSR, impact.LAYER_PERSISTENTES],
         "limitaciones": impact.LIMITACIONES + [impact.LIMITACION_SENSIBLE, impact.LIMITACION_PERSISTENTE],
@@ -413,17 +414,17 @@ def any_figures_changed(previous: Path | str, current_dir: Path | None = None) -
 def short_summary(processed_dir: Path | None = None, provs: list[str] | None = None) -> str:
     """Una línea con todas las provincias: área inundada y población expuesta (título y cuerpo del PR)."""
     processed_dir = processed_dir or _processed_root()
-    parts, corte = [], None
+    parts, cortes = [], []
     for prov in provs or [PROV]:
         path = processed_dir / f"{prov}_impacto_parroquias.csv"
         if not path.exists():
             continue
         t = pd.read_csv(path)
-        corte = json.loads((processed_dir / f"{prov}_impacto_meta.json").read_text(encoding="utf-8"))["fecha_corte"]
+        cortes.append(json.loads((processed_dir / f"{prov}_impacto_meta.json").read_text(encoding="utf-8"))["fecha_corte"])
         area = f"{t.area_inundada_km2.sum():.2f}".replace(".", ",")
         pob = f"{t.poblacion_expuesta.sum():,.0f}".replace(",", " ")
         parts.append(f"{config.provincia(prov)['nombre']} {area} km², {pob} hab.")
-    return f"Corte {corte}: " + " · ".join(parts) if parts else ""
+    return f"Corte {max(cortes)}: " + " · ".join(parts) if parts else ""
 
 
 def main(argv: list[str] | None = None) -> None:
