@@ -206,9 +206,15 @@ def run_recurrence(end: date, *, refresh_stack: bool = False, out_dir: Path | No
     """Recurrencia por parroquia (MVP 2, ``D-004``) sobre el mismo acumulado GFM del corte."""
     out_dir = out_dir or config.PROJECT_ROOT / "data" / "processed"
     parr = load_parroquias()
-    stack = build_or_load_stack(parr, end, refresh=refresh_stack)
-    exp = prepare_exposure(parr)
-    table, polygons = recurrence.compute_recurrence(stack, parr, population_raster=exp.population_raster)
+    path = gfm.stack_path("manabi")
+    if not refresh_stack and path.exists():
+        # run_impact acaba de construir el acumulado del corte: se reutiliza tal cual
+        # (su última pasada suele ser anterior a ``end``, así que no se compara con ``end``)
+        stack = gfm.GfmStack.load(path)
+    else:
+        stack = build_or_load_stack(parr, end, refresh=refresh_stack)
+    population = exposure.download_worldpop(parr)  # solo hace falta la población
+    table, polygons = recurrence.compute_recurrence(stack, parr, population_raster=population)
     meta = {
         "provincia": "Manabí",
         "fecha_inicio": config.START_DATE.isoformat(),
