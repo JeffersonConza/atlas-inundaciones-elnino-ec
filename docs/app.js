@@ -79,26 +79,36 @@ const PROVINCES = {
 const WHATSAPP_CARDS = [
   {
     file: "./assets/whatsapp/01_antes_inundacion.png",
+    audio: "./assets/whatsapp/audio/01_antes.mp3",
+    audioLabel: "Escuchar: Antes de una inundación",
     title: "1. Antes de una inundación",
     source: "Fuente oficial: SNGR (Alístate Ecuador · alertasecuador.gob.ec/el_nino).",
   },
   {
     file: "./assets/whatsapp/02_durante.png",
+    audio: "./assets/whatsapp/audio/02_durante.mp3",
+    audioLabel: "Escuchar: Durante una inundación",
     title: "2. Durante una inundación",
     source: "Fuentes oficiales: SNGR y ECU 911 (+ consejo general D-008).",
   },
   {
     file: "./assets/whatsapp/03_despues.png",
+    audio: "./assets/whatsapp/audio/03_despues.mp3",
+    audioLabel: "Escuchar: Después de una inundación",
     title: "3. Después de una inundación",
     source: "Fuentes oficiales: MSP y SNGR (+ consejo general D-008).",
   },
   {
     file: "./assets/whatsapp/04_mochila.png",
+    audio: "./assets/whatsapp/audio/04_mochila.mp3",
+    audioLabel: "Escuchar: Mochila de emergencia",
     title: "4. Mochila de emergencia (3 días)",
     source: "Fuente oficial: SNGR (Plan Familiar de Emergencias).",
   },
   {
     file: "./assets/whatsapp/05_estafas_911.png",
+    audio: "./assets/whatsapp/audio/05_estafas_911.mp3",
+    audioLabel: "Escuchar: Evita estafas y usa bien el 9-1-1",
     title: "5. Evita estafas y usa bien el 9-1-1",
     source: "Fuentes oficiales: ECU 911, ARCOTEL, SNGR y MINTEL (+ D-008).",
   },
@@ -1112,13 +1122,31 @@ function renderWhatsAppGallery() {
       <div class="wa-body">
         <h3>${escapeHtml(card.title)}</h3>
         <p class="wa-source">${escapeHtml(card.source)}</p>
+        <div class="wa-audio-box">
+          <span class="wa-audio-label">Escuchar</span>
+          <audio class="wa-audio" controls preload="none" aria-label="${escapeHtml(card.audioLabel)}">
+            <source src="${escapeHtml(card.audio)}" type="audio/mpeg">
+            Tu navegador no soporta audio HTML5.
+          </audio>
+          <p class="wa-ai-note">Voz generada con inteligencia artificial</p>
+        </div>
         <div class="wa-actions">
           <button type="button" class="btn btn-sm btn-primary" data-wa-idx="${idx}">Ampliar</button>
-          <a class="btn btn-sm" href="${escapeHtml(card.file)}" download>Descargar PNG</a>
+          <a class="btn btn-sm" href="${escapeHtml(card.file)}" download>PNG</a>
+          <a class="btn btn-sm" href="${escapeHtml(card.audio)}" download aria-label="Descargar MP3: ${escapeHtml(card.title)}">Descargar MP3</a>
         </div>
       </div>
     </article>
   `).join("");
+
+  const audioEls = Array.from(grid.querySelectorAll("audio"));
+  audioEls.forEach((audio) => {
+    audio.addEventListener("play", () => {
+      audioEls.forEach((other) => {
+        if (other !== audio && !other.paused) other.pause();
+      });
+    });
+  });
 
   grid.querySelectorAll("[data-wa-idx]").forEach((el) => {
     el.addEventListener("click", () => {
