@@ -419,3 +419,147 @@ def test_spread_label_positions_separates_overlapping_labels() -> None:
     assert abs(placed[1][1] - placed[0][1]) >= 8.0 - 1e-6
     for x, y in placed:
         assert 0.0 <= x <= 100.0 and 0.0 <= y <= 100.0
+
+
+def test_load_persistent_layer_and_recurrence_table(tmp_path: Path) -> None:
+    assert report.load_persistent_layer(tmp_path, prefix="guayas_impacto") is None
+    assert report.load_recurrence_table(tmp_path, prov="guayas") is None
+
+    gdf = _sample_impact_gdf()
+    pers_gdf = gpd.GeoDataFrame(
+        {"clase": ["persistente (posible arrozal/humedal)"]},
+        geometry=[box(-80.49, -1.08, -80.46, -1.05)],
+        crs=config.CRS_STORAGE,
+    )
+    gpkg_path = tmp_path / "guayas_impacto_parroquias.gpkg"
+    gdf.to_file(gpkg_path, layer=report.GPKG_LAYER_PARROQUIAS, driver="GPKG")
+    pers_gdf.to_file(gpkg_path, layer=report.GPKG_LAYER_PERSISTENTES, driver="GPKG")
+
+    loaded_pers = report.load_persistent_layer(tmp_path, prefix="guayas_impacto")
+    assert loaded_pers is not None and len(loaded_pers) == 1
+    assert str(loaded_pers.crs) == config.CRS_STORAGE
+
+    rec_csv = tmp_path / "guayas_recurrencia_parroquias.csv"
+    pd.DataFrame(
+        [
+            {
+                "parroquia_codigo": "EC130101",
+                "parroquia": "Portoviejo",
+                "canton_codigo": "EC1301",
+                "canton": "Portoviejo",
+                "area_recurrente_km2": 12.5,
+                "area_persistente_km2": 3.2,
+                "poblacion_zona_recurrente": 420.0,
+            }
+        ]
+    ).to_csv(rec_csv, index=False)
+    loaded_rec = report.load_recurrence_table(tmp_path, prov="guayas")
+    assert loaded_rec is not None and len(loaded_rec) == 1
+    assert loaded_rec.iloc[0]["parroquia_codigo"] == "EC130101"
+
+
+def test_render_canton_card_with_persistent_recurrence_and_six_limitations(tmp_path: Path) -> None:
+    gdf = _sample_impact_gdf()
+    gdf["pct_area_sensible"] = [35.0, 65.0, 80.0]
+    gdf["cobertura_baja"] = gdf["pct_area_sensible"] < 50.0
+    six_lims = (
+        "El radar subestima la inundación en zonas urbanas densas (agua entre edificios).",
+        "Sentinel-1 no observa a diario: inundaciones de pocas horas pueden no registrarse.",
+        "No incluye deslizamientos de tierra.",
+        report.CROPLAND_LIMITATION,
+        "GFM solo detecta agua fuera de su máscara de exclusión (relieve alto, vegetación densa, zonas urbanas, sombra de radar).",
+        "Se excluyen del impacto las zonas con agua en el 50 % o más de las pasadas (posibles arrozales con riego o humedales, capa zonas_persistentes); en zonas arroceras parte del área restante aún puede ser riego y no inundación.",
+    )
+    meta = report.ReportMetadata(
+        provincia="Los Ríos",
+        fecha_inicio="2026-08-29",
+        fecha_corte="2026-12-23",
+        fuente_inundacion="Copernicus GFM (ensemble_flood_extent, EODC STAC)",
+        n_escenas=240,
+        nota_validacion="GFM frente a EMSR936 (Milagro): F1 0,69 (área observada); F1 0,75 (área sensible). En San Vicente (EMSR939) GFM no detectó inundación.",
+        limitaciones=six_lims,
+        etiqueta_alcance="Mínimo detectado por radar en llanuras",
+        criterio_cobertura="cobertura_baja = pct_area_sensible < 50 % (D-011)",
+        pct_area_sensible_provincia=38.7,
+        nota_cobertura="GFM solo detecta en 38,7 % de Los Ríos.",
+        criterio_persistentes="Excluidas del impacto las zonas con agua en ≥50 % de las pasadas sensibles (D-013)",
+        zonas_persistentes_excluidas_km2=147.25,
+    )
+    pers_gdf = gpd.GeoDataFrame(
+        {"clase": ["persistente (posible arrozal/humedal)"]},
+        geometry=[box(-80.49, -1.08, -80.46, -1.05)],
+        crs=config.CRS_STORAGE,
+    )
+    rec_df = pd.DataFrame(
+        [
+            {
+                "parroquia_codigo": "EC130101",
+                "parroquia": "Portoviejo",
+                "canton_codigo": "EC1301",
+                "canton": "Portoviejo",
+                "area_recurrente_km2": 12.5,
+                "area_persistente_km2": 3.2,
+                "poblacion_zona_recurrente": 420.0,
+            },
+            {
+                "parroquia_codigo": "EC130102",
+                "parroquia": "Crucita",
+                "canton_codigo": "EC1301",
+                "canton": "Portoviejo",
+                "area_recurrente_km2": 4.1,
+                "area_persistente_km2": 0.0,
+                "poblacion_zona_recurrente": 55.0,
+            },
+        ]
+    )
+
+    note = report._build_canton_recurrence_note(gdf.loc[gdf["canton"] == "Portoviejo"], rec_df)
+    assert note is not None
+    assert "16,6 km²" in note and "475 hab." in note and "3,2 km²" in note
+
+    tables = report.export_summary_tables(gdf, tmp_path, meta, meta_filename="los_rios_impacto_meta.json")
+    md = tables["resumen_md"].read_text(encoding="utf-8")
+    assert "147,25 km² excluidos" in md
+    reloaded = report.ReportMetadata.from_json(tables["meta_json"])
+    assert reloaded.zonas_persistentes_excluidas_km2 == pytest.approx(147.25)
+
+    out = report.render_canton_card(
+        "Portoviejo",
+        gdf,
+        meta,
+        tmp_path / "card_t84.png",
+        flood_gdf=_sample_flood_gdf(),
+        persistent_gdf=pers_gdf,
+        recurrence_df=rec_df,
+        dpi=110,
+    )
+    assert out.exists() and out.stat().st_size > 10_000
+
+
+def test_export_web_geometries_multiregion_and_size_cap(tmp_path: Path) -> None:
+    from shapely.geometry import Point
+
+    gdf = _sample_impact_gdf()
+    gdf["pct_area_sensible"] = [10.0, 20.0, 60.0]
+    # Anillo muy denso para ejercitar el escalado de tolerancia con max_bytes bajo
+    dense = Point(-80.45, -1.05).buffer(0.03, quad_segs=300)
+    flood_gdf = gpd.GeoDataFrame({"fuente": ["GFM"]}, geometry=[dense], crs=config.CRS_STORAGE)
+    pers_gdf = gpd.GeoDataFrame(
+        {"clase": ["persistente (posible arrozal/humedal)"]},
+        geometry=[Point(-80.42, -1.02).buffer(0.02, quad_segs=150)],
+        crs=config.CRS_STORAGE,
+    )
+    out = report.export_web_geometries(
+        gdf,
+        tmp_path,
+        flood_gdf=flood_gdf,
+        persistent_gdf=pers_gdf,
+        prefix="guayas",
+        max_bytes=5_000,
+    )
+    assert set(out) == {"parroquias_geojson", "gfm_geojson", "persistentes_geojson"}
+    assert out["parroquias_geojson"].name == "guayas_parroquias_web.geojson"
+    assert out["gfm_geojson"].name == "guayas_inundacion_gfm_web.geojson"
+    assert out["persistentes_geojson"].name == "guayas_zonas_persistentes_web.geojson"
+    for p in out.values():
+        assert p.stat().st_size <= 5_000

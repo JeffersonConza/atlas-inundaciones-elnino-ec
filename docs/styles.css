@@ -144,6 +144,58 @@ h3 {
   border-bottom: 1px solid var(--border);
 }
 
+/* Selector de provincia (T-83) */
+.province-bar {
+  background: var(--surface-alt);
+  border-bottom: 1px solid var(--border);
+  padding: 0.48rem 0;
+}
+
+.province-inner {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
+.province-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.province-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.province-tab {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.86rem;
+  font-weight: 600;
+  padding: 0.32rem 0.88rem;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.province-tab:hover {
+  border-color: var(--accent);
+  color: var(--accent-strong);
+}
+
+.province-tab.is-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
 /* Navegación interna fija */
 .section-nav {
   position: sticky;
@@ -242,7 +294,7 @@ h3 {
 }
 
 .scope-note {
-  margin: 0 0 0.85rem;
+  margin: 0 0 0.65rem;
   padding: 0.58rem 0.88rem;
   border-radius: 0.55rem;
   background: var(--info-bg);
@@ -250,6 +302,24 @@ h3 {
   border-left: 4px solid var(--accent);
   font-size: 0.86rem;
   font-weight: 600;
+}
+
+.persistent-note {
+  margin: 0 0 0.85rem;
+  padding: 0.55rem 0.88rem;
+  border-radius: 0.55rem;
+  background: #f7fee7;
+  color: #365314;
+  border: 1px solid #d9f99d;
+  border-left: 4px solid #65a30d;
+  font-size: 0.84rem;
+}
+
+[data-theme="dark"] .persistent-note {
+  background: #1a2e05;
+  color: #d9f99d;
+  border-color: #365314;
+  border-left-color: #84cc16;
 }
 
 /* KPIs */
@@ -415,6 +485,11 @@ h3 {
 .swatch-gfm {
   background: #0284c7;
   border: 1px solid #082f49;
+}
+
+.swatch-pers {
+  background: #84cc16;
+  border: 1px solid #3f6212;
 }
 
 .swatch-emsr {

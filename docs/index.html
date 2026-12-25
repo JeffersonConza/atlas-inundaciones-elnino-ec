@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Atlas de inundaciones El Niño 2026–27 — Manabí (Ecuador)</title>
-  <meta name="description" content="Estimación satelital independiente de exposición por inundación en Manabí (Ecuador) a partir de Copernicus GFM, EMSR939, WorldPop, OpenStreetMap y ESA WorldCover.">
+  <title>Atlas de inundaciones El Niño 2026–27 — Ecuador (Manabí, Guayas y Los Ríos)</title>
+  <meta name="description" content="Estimación satelital independiente de exposición por inundación en Manabí, Guayas y Los Ríos (Ecuador) a partir de Copernicus GFM, EMS Rapid Mapping, WorldPop, OpenStreetMap y ESA WorldCover.">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
   <link rel="stylesheet" href="./styles.css">
 </head>
@@ -12,7 +12,7 @@
   <header class="site-header">
     <div class="container header-inner">
       <div>
-        <p class="eyebrow">Ecuador · Piloto Manabí (75 parroquias, 22 cantones)</p>
+        <p class="eyebrow" id="eyebrow-line">Ecuador · Costa (Manabí, Guayas y Los Ríos)</p>
         <h1 id="page-title">Atlas de inundaciones El Niño 2026–27</h1>
         <p class="subtitle" id="period-line">Periodo: 2026-08-29 → pendiente de corte validado</p>
       </div>
@@ -26,6 +26,17 @@
     <div class="container">
       <strong>Estimación satelital independiente, no es cifra oficial.</strong>
       Las cifras oficiales de emergencia corresponden a la Secretaría Nacional de Gestión de Riesgos (SNGR).
+    </div>
+  </div>
+
+  <div class="province-bar" role="region" aria-label="Selector de provincia">
+    <div class="container province-inner">
+      <span class="province-label">Provincia:</span>
+      <div class="province-tabs" role="tablist" aria-label="Provincias analizadas">
+        <button type="button" class="province-tab is-active" data-prov="manabi" role="tab" aria-selected="true" aria-pressed="true">Manabí</button>
+        <button type="button" class="province-tab" data-prov="guayas" role="tab" aria-selected="false" aria-pressed="false">Guayas</button>
+        <button type="button" class="province-tab" data-prov="los_rios" role="tab" aria-selected="false" aria-pressed="false">Los Ríos</button>
+      </div>
     </div>
   </div>
 
@@ -52,6 +63,7 @@
         <span id="coverage-pill" class="meta-pill">Cobertura sensible GFM</span>
       </div>
       <p id="scope-note" class="scope-note hidden"></p>
+      <p id="persistent-note" class="persistent-note hidden"></p>
       <div class="kpi-grid" id="kpi-grid">
         <article class="kpi-card">
           <span class="kpi-label">Área inundada</span>
@@ -90,12 +102,12 @@
       <div class="section-head">
         <h2 id="map-heading">Mapa interactivo de inundación</h2>
         <div class="toolbar-group">
-          <button type="button" class="btn btn-sm" id="btn-reset-map">Todo Manabí</button>
-          <button type="button" class="btn btn-sm btn-emsr" id="btn-focus-emsr">San Vicente (EMSR939)</button>
+          <button type="button" class="btn btn-sm" id="btn-reset-map">Toda la provincia</button>
+          <button type="button" class="btn btn-sm btn-emsr hidden" id="btn-focus-emsr">EMSR complementario</button>
         </div>
       </div>
-      <p class="section-intro">
-        Explora las 75 parroquias de Manabí con las extensiones acumuladas de Copernicus GFM (azul) y la capa complementaria oficial EMSR939 de San Vicente (rojo). Haz clic en cualquier parroquia para ver sus cifras y abrir su ficha cantonal.
+      <p class="section-intro" id="map-intro">
+        Explora las parroquias de la provincia seleccionada con las extensiones acumuladas de Copernicus GFM (azul), las zonas persistentes excluidas por posibles arrozales o humedales (verde oliva) y la capa oficial EMSR complementaria (rojo) cuando aplica. Haz clic en cualquier parroquia para ver sus cifras y abrir su ficha cantonal.
       </p>
 
       <div class="map-card">
@@ -133,9 +145,13 @@
               <input type="checkbox" id="toggle-gfm" checked>
               <span class="swatch swatch-gfm"></span> GFM radar
             </label>
-            <label class="layer-toggle">
+            <label class="layer-toggle" id="toggle-pers-wrap">
+              <input type="checkbox" id="toggle-pers" checked>
+              <span class="swatch swatch-pers"></span> Agua persistente (excl.)
+            </label>
+            <label class="layer-toggle hidden" id="toggle-emsr-wrap">
               <input type="checkbox" id="toggle-emsr" checked>
-              <span class="swatch swatch-emsr"></span> EMSR939
+              <span class="swatch swatch-emsr"></span> <span id="toggle-emsr-label">EMSR</span>
             </label>
           </div>
         </div>
@@ -288,6 +304,7 @@
           <li>Este método no detecta deslizamientos ni movimientos en masa.</li>
           <li>No incluye cultivos permanentes (cacao, plátano) ni pastos (solo WorldCover clase 40).</li>
           <li>GFM solo detecta agua fuera de su máscara de exclusión (relieve alto sobre el drenaje, vegetación densa, zonas urbanas, sombra de radar): las cifras son un mínimo detectado en llanuras.</li>
+          <li>Se excluyen del impacto las zonas con agua en el 50 % o más de las pasadas (posibles arrozales con riego o humedales, capa zonas_persistentes); en zonas arroceras parte del área restante aún puede ser riego y no inundación.</li>
         </ul>
         <h3>Transparencia y uso responsable</h3>
         <p style="font-size:0.88rem; color:var(--text-muted); margin:0;">
