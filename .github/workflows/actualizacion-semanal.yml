@@ -58,7 +58,8 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/impacto_anterior"
           cp data/processed/*_impacto_parroquias.csv "$RUNNER_TEMP/impacto_anterior/" 2>/dev/null || true
-          python -m atlas.pipeline ${HASTA_INPUT:+--hasta "$HASTA_INPUT"} | tee pipeline.log
+          # --anterior: solo se regeneran las fichas de los cantones cuyas cifras cambiaron (repo liviano)
+          python -m atlas.pipeline ${HASTA_INPUT:+--hasta "$HASTA_INPUT"} --anterior "$RUNNER_TEMP/impacto_anterior" | tee pipeline.log
           tail -n 2 pipeline.log | head -n 1 > resumen.txt
 
       - name: Abrir PR con la actualización

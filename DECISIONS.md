@@ -95,3 +95,9 @@ Formato: contexto → decisión → consecuencias. Estado: ABIERTA / CERRADA.
 - **Etiqueta de alcance:** "(+ EMSR complementario)" solo cuando la provincia tiene EMSR; Los Ríos usa "Mínimo detectado por radar en llanuras".
 - **GFM sin máscara:** los ítems sin `exclusion_mask` (7 de 715) se descartan con aviso (`gfm._read_item`).
 - **Web y fichas:** salidas en `docs/data/<prov>/` y `docs/fichas/<prov>/`; el portal multiprovincia es T-83 (agy).
+
+### `D-014` — El bot solo regenera las fichas de los cantones cuyas cifras cambiaron
+- **Estado:** CERRADA (usuario, 2026-12-25)
+- **Decisión:** la actualización semanal pasa `--anterior` con los CSV previos; `pipeline.changed_cantons` compara por parroquia con la misma tolerancia que `figures_changed` y solo se regeneran las fichas de esos cantones. Sin CSV previo o si cambian columnas o parroquias, se regeneran todas. `--todas-las-fichas` fuerza la regeneración completa (usarlo tras cambiar el diseño, las limitaciones o la nota de validación).
+- **Por qué:** cada ficha lleva fecha y hora de generación, así que regenerarlas todas reescribía ~50 MB de PNG/PDF por actualización; en un invierno el repositorio privado pasaría de 1 GB.
+- **Consecuencias:** la ficha de un cantón sin cambios conserva el corte de su última actualización de cifras; el corte vigente de la provincia está en la web y en `<prov>_impacto_meta.json`.
