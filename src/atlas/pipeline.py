@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import time
 from dataclasses import dataclass
 from datetime import date
@@ -207,11 +208,17 @@ def render_outputs(processed_dir: Path | None = None, docs_dir: Path | None = No
     processed_dir = processed_dir or config.PROJECT_ROOT / "data" / "processed"
     docs_dir = docs_dir or config.PROJECT_ROOT / "docs"
     parroquias, flood_gdf, meta = report.load_impact_package(processed_dir)
-    out = {"tablas": report.export_summary_tables(parroquias, docs_dir / "data", meta)}
+    emsr_gdf = report.load_emsr_layer(processed_dir)
+    data_dir = docs_dir / "data"
+    out = {"tablas": report.export_summary_tables(parroquias, data_dir, meta)}
+    # Capas GeoJSON del mapa Leaflet: se regeneran junto con las cifras (T-40)
+    out["geojson"] = report.export_web_geometries(parroquias, data_dir, flood_gdf=flood_gdf, emsr_gdf=emsr_gdf)
+    validation_file = processed_dir / VALIDATION_FILE
+    if validation_file.exists():
+        out["validacion"] = Path(shutil.copy2(validation_file, data_dir / VALIDATION_FILE))
     if cards:
         out["fichas"] = report.generate_all_canton_cards(
-            parroquias, meta, docs_dir / "fichas", flood_gdf=flood_gdf,
-            emsr_gdf=report.load_emsr_layer(processed_dir),
+            parroquias, meta, docs_dir / "fichas", flood_gdf=flood_gdf, emsr_gdf=emsr_gdf,
         )
     return out
 
