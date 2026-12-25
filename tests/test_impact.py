@@ -175,3 +175,22 @@ def test_write_package_extra_layer(tmp_path):
     paths = impact.write_package(table, flood, {}, tmp_path, extra_layers={impact.LAYER_EMSR: emsr})
     layers = [name for name, _ in pyogrio.list_layers(paths["gpkg"])]
     assert layers == [impact.LAYER_PARROQUIAS, impact.LAYER_FLOOD, impact.LAYER_EMSR]
+
+
+def test_subdivided_pieces_keep_area_and_road_length():
+    from shapely.geometry import LineString, Point
+
+    from atlas import impact
+
+    # Polígono "pixelado" con muchos vértices (anillo dentado) en UTM 17S
+    blob = Point(600_000, 9_800_000).buffer(3_000, quad_segs=400).difference(
+        Point(600_500, 9_800_200).buffer(800, quad_segs=200))
+    pieces = gpd.GeoDataFrame({"parroquia_codigo": ["130101"]}, geometry=[blob], crs="EPSG:32717")
+    small = impact.subdivide_pieces(pieces, max_vertices=50)
+    assert len(small) > 4 and (small["parroquia_codigo"] == "130101").all()
+    assert abs(small.area.sum() - blob.area) < 1e-3 * blob.area
+    roads = gpd.GeoDataFrame(geometry=[LineString([(595_000, 9_800_000), (605_000, 9_800_100)]),
+                                       LineString([(600_000, 9_795_000), (600_100, 9_805_000)])], crs="EPSG:32717")
+    expected = roads.geometry.intersection(blob).length.sum() / 1000
+    got = impact.roads_km_exposed(pieces, roads)
+    assert got.index.tolist() == ["130101"] and abs(got.iloc[0] - expected) < 1e-6
