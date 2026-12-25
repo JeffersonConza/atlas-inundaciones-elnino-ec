@@ -3,7 +3,7 @@
 Carpeta estática **autocontenida** (HTML, CSS y JS sin paso de compilación) pensada para:
 
 1. **Revisar en local** mientras el repositorio principal `atlas-inundaciones-elnino-ec` permanece privado (`D-001`).
-2. **Publicarse en un repositorio separado de GitHub Pages** (p. ej. `JeffersonConza/atlas-elnino-manabi-web`) una vez completado el envío previo a la SNGR (`AGENTS.md` §4.2).
+2. **Publicarse en un repositorio separado de GitHub Pages** (p. ej. `JeffersonConza/atlas-inundaciones-ec`) una vez completado el envío previo a la SNGR (`AGENTS.md` §4.2).
 
 ## Contenido
 
@@ -32,18 +32,18 @@ Luego abre `http://localhost:8000` en el navegador.
 
 > **Recordatorio (`D-001` / `AGENTS.md` §4.2):** publicar solo después de enviar los resultados a la SNGR y contar con el respaldo institucional (`T-03`).
 
-1. Crea un repositorio nuevo vacío en GitHub llamado, por ejemplo, `atlas-elnino-manabi-web` (manteniendo `atlas-inundaciones-elnino-ec` privado).
+1. Crea un repositorio nuevo vacío en GitHub llamado, por ejemplo, `atlas-inundaciones-ec` (manteniendo `atlas-inundaciones-elnino-ec` privado).
 2. Copia **únicamente el contenido de `docs/`** a ese repositorio (o usa una copia limpia fuera del proyecto):
    ```bash
-   git clone https://github.com/JeffersonConza/atlas-elnino-manabi-web.git
-   cp -r docs/. atlas-elnino-manabi-web/
-   cd atlas-elnino-manabi-web
+   git clone https://github.com/JeffersonConza/atlas-inundaciones-ec.git
+   cp -r docs/. atlas-inundaciones-ec/
+   cd atlas-inundaciones-ec
    git add .
    git commit -m "Publicar portal Atlas de inundaciones Manabí (corte AAAA-MM-DD)"
    git push origin main
    ```
 3. En GitHub, entra a **Settings → Pages → Deploy from a branch → `main` / `(root)`** y guarda.
-4. La página quedará disponible en `https://jeffersonconza.github.io/atlas-elnino-manabi-web/`.
+4. La página quedará disponible en `https://jeffersonconza.github.io/atlas-inundaciones-ec/`.
 5. Opcional: enlázala desde tu portada `https://jeffersonconza.github.io/`.
 
 ## Regla de seguridad para datos sintéticos
