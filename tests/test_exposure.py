@@ -988,3 +988,76 @@ def test_fetch_osm_layer_cache_tag_and_aoi_guard(
         default_b = exposure.fetch_osm_layer(aoi_b, "schools", output_dir=tmp_path)
     assert list(default_b["name"]) == ["Esc B"]
     assert calls["count"] == 4
+
+
+def test_clip_gdf_to_geom_matches_geopandas_clip(tmp_path: Path) -> None:
+    from shapely.geometry import MultiPolygon
+
+    # MultiPolygon con hueco interior + isla separada
+    main_poly = Polygon(
+        [(0, 0), (10, 0), (10, 10), (0, 10)],
+        holes=[[(3, 3), (7, 3), (7, 7), (3, 7)]],
+    )
+    island = box(12, 0, 15, 5)
+    aoi_geom = MultiPolygon([main_poly, island])
+    aoi_gdf = gpd.GeoDataFrame(geometry=[aoi_geom], crs="EPSG:4326")
+
+    gdf = gpd.GeoDataFrame(
+        {
+            "id": [
+                "pt_in",
+                "pt_border",
+                "pt_hole",
+                "pt_out",
+                "ln_in",
+                "ln_cross_border",
+                "ln_cross_hole",
+                "ln_touch_border",
+                "ln_out",
+                "poly_in",
+                "poly_cross",
+            ]
+        },
+        geometry=[
+            Point(1, 1),
+            Point(0, 5),
+            Point(5, 5),
+            Point(20, 20),
+            LineString([(1, 1), (2, 2)]),
+            LineString([(-2, 1), (2, 1)]),
+            LineString([(1, 5), (9, 5)]),
+            LineString([(0, 0), (0, 10)]),
+            LineString([(20, 0), (25, 0)]),
+            box(13, 1, 14, 2),
+            box(9, 1, 13, 4),
+        ],
+        index=[101, 105, 110, 112, 200, 203, 207, 211, 215, 301, 309],
+        crs="EPSG:4326",
+    )
+
+    fast = exposure._clip_gdf_to_geom(gdf, aoi_geom)
+    # gpd.clip agrupa internamente por tipo de geometría; comparamos tras ordenar por id
+    ref = gpd.clip(gdf, aoi_gdf)
+
+    fast_sorted = fast.sort_values("id").reset_index(drop=True)
+    ref_sorted = ref.sort_values("id").reset_index(drop=True)
+    assert list(fast_sorted["id"]) == list(ref_sorted["id"])
+    assert str(fast_sorted.crs) == str(ref_sorted.crs)
+    for g_fast, g_ref in zip(fast_sorted.geometry, ref_sorted.geometry):
+        assert g_fast.equals(g_ref)
+
+    # Casos borde: GeoDataFrame vacío y sin intersección
+    empty_res = exposure._clip_gdf_to_geom(gdf.iloc[0:0], aoi_geom)
+    assert empty_res.empty
+    disjoint_res = exposure._clip_gdf_to_geom(gdf, box(50, 50, 60, 60))
+    assert disjoint_res.empty
+
+    # Lectura de caché vectorial (.gpkg) con líneas que cruzan el borde
+    lines_only = gdf[gdf["id"].str.startswith("ln_")].copy()
+    cache_gpkg = tmp_path / "lines_cache.gpkg"
+    lines_only.to_file(cache_gpkg, driver="GPKG")
+    cached_fast = exposure._read_and_clip_vector_cache(cache_gpkg, aoi_geom).sort_values("id").reset_index(drop=True)
+    cached_ref = gpd.clip(lines_only, aoi_gdf).sort_values("id").reset_index(drop=True)
+    assert list(cached_fast["id"]) == list(cached_ref["id"])
+    for g_fast, g_ref in zip(cached_fast.geometry, cached_ref.geometry):
+        assert g_fast.equals(g_ref)
