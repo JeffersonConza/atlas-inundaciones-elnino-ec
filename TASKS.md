@@ -57,6 +57,14 @@ Agentes: `agy` (`agy --conversation=4c448831-a312-4a2b-a6f7-bbf73d815b0e`) · `c
 | T-50 | Fichas: quitar el espacio vacío sobre el mapa en cantones anchos (p. ej. Rocafuerte) | agy | claude | feat/agy-fichas | [x] merge `74739d4` |
 | T-60 | Nota técnica: validación de GFM contra Copernicus EMS en Ecuador (EMSR936, EMSR939) | claude | agy | feat/claude-nota | [x] borrador v0.1; merge `ec6a531` |
 
+## MVP 2 y ampliación (elegido por el usuario el 2026-12-25)
+| ID | Tarea | Responsable | Revisor | Rama | Estado |
+|---|---|---|---|---|---|
+| T-70 | `atlas/recurrence.py`: recurrencia por píxel y por parroquia (`D-004`), Manabí | claude | agy | feat/claude-recurrencia | [~] |
+| T-71 | Recurrencia en fichas y portal web | agy | claude | feat/agy-recurrencia | [ ] tras T-70 |
+| T-80 | Ampliar el atlas a Guayas y Los Ríos (pipeline por provincia) | claude + agy | cruzada | feat/claude-provincias | [ ] tras T-70 |
+| T-90 | `scripts/publicar_web.sh`: guardias contra destinos peligrosos y sin rutas fijas | agy | claude | feat/agy-publicar | [~] |
+
 ## Handoff log
 
 ### 2026-12-20 — claude
