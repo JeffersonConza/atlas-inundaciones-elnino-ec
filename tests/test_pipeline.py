@@ -29,7 +29,7 @@ def test_validation_note(tmp_path):
     assert pipeline.validation_note(tmp_path / "no_existe.json") == ""
 
 
-def test_summary_from_package(tmp_path):
+def _package(tmp_path, *, emsr=False):
     parr = gpd.GeoDataFrame(
         {
             "parroquia_codigo": ["A", "B"], "parroquia": ["A", "B"], "canton_codigo": ["C", "C"],
@@ -41,9 +41,22 @@ def test_summary_from_package(tmp_path):
     exposure = pd.DataFrame({"parroquia_codigo": ["A", "B"], "population": [1000.0, 500.0],
                              "schools_count": [2, 1], "health_count": [1, 0], "roads_km": [10.0, 5.0],
                              "cropland_ha": [50.0, 0.0]})
-    table, flood = impact.synthetic_package(parr, exposure)
-    impact.write_package(table, flood, {"fecha_corte": "2026-12-24", "n_dias_observacion": 48, "n_escenas": 250},
-                         tmp_path)
+    table, _ = impact.synthetic_package(parr, exposure)
+    # Inundación fija (el generador sintético es aleatorio y puede no inundar ninguna de 2 parroquias)
+    flood = gpd.GeoDataFrame(geometry=[box(-80.48, -0.99, -80.42, -0.95)], crs="EPSG:4326")
+    extra = None
+    if emsr:
+        extra = {impact.LAYER_EMSR: gpd.GeoDataFrame(
+            {"evento": ["EMSR939"], "fuente": ["Copernicus EMS Rapid Mapping"], "fecha_imagen": ["2026-12-08"]},
+            geometry=[box(-80.45, -0.98, -80.44, -0.97)], crs="EPSG:4326")}
+    impact.write_package(table, flood, {"provincia": "Manabí", "fecha_inicio": "2026-08-29", "fecha_corte": "2026-12-24",
+                                        "n_dias_observacion": 48, "n_escenas": 250},
+                         tmp_path, extra_layers=extra)
+    return tmp_path
+
+
+def test_summary_from_package(tmp_path):
+    _package(tmp_path)
     text = pipeline.summary(tmp_path)
     assert text.startswith("Corte 2026-12-24 (48 días con pasadas, 250 escenas)")
     assert "cobertura baja" in text
@@ -95,3 +108,28 @@ def test_comparar_exit_codes(monkeypatch, tmp_path):
     with pytest.raises(SystemExit) as exc:
         pipeline.main(["--comparar", str(tmp_path / "prev.csv")])
     assert exc.value.code == 0
+
+
+def test_render_outputs_exports_web_layers_and_validation(tmp_path):
+    processed = _package(tmp_path / "processed", emsr=True)
+    _t20(processed)
+    docs = tmp_path / "docs"
+    out = pipeline.render_outputs(processed, docs, cards=False)
+    data_dir = docs / "data"
+    names = ["manabi_parroquias_web.geojson", "manabi_inundacion_gfm_web.geojson", "manabi_inundacion_emsr_web.geojson"]
+    for name in names:
+        gj = json.loads((data_dir / name).read_text(encoding="utf-8"))
+        assert gj["type"] == "FeatureCollection" and gj["features"], name
+    assert len(json.loads((data_dir / names[0]).read_text(encoding="utf-8"))["features"]) == 2
+    assert set(out["geojson"]) == {"parroquias_geojson", "gfm_geojson", "emsr_geojson"}
+    copied = data_dir / pipeline.VALIDATION_FILE
+    assert out["validacion"] == copied
+    assert json.loads(copied.read_text(encoding="utf-8")) == json.loads((processed / pipeline.VALIDATION_FILE).read_text(encoding="utf-8"))
+    assert not (docs / "fichas").exists()
+
+
+def test_render_outputs_without_validation_file(tmp_path):
+    processed = _package(tmp_path / "processed")
+    out = pipeline.render_outputs(processed, tmp_path / "docs", cards=False)
+    assert "validacion" not in out
+    assert not (tmp_path / "docs" / "data" / pipeline.VALIDATION_FILE).exists()
