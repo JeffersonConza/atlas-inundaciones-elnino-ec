@@ -17,8 +17,9 @@ Formato: contexto → decisión → consecuencias. Estado: ABIERTA / CERRADA.
 - **Decisión:** usar las extensiones de inundación de **GFM** como insumo. El método UN-SPIDER en Google Earth Engine se usa solo como referencia en la nota de validación (MVP 6).
 
 ### `D-004` — Definición de recurrencia
-- **Estado:** ABIERTA (se cierra al implementar MVP 2)
+- **Estado:** CERRADA (2026-12-25, T-70, `atlas/recurrence.py`)
 - **Propuesta:** recurrencia por píxel = **pasadas con inundación / pasadas observadas**, excluyendo píxeles no observados o en la máscara de exclusión de GFM. Contar solo pasadas inundadas sesgaría hacia las zonas con más cobertura del satélite.
+- **Implementación:** recurrencia = `flood_days / sens_days` (días con inundación / días en que GFM podía detectar agua), sin dato si `sens_days < 10`. Clases: **ocasional** (1 día), **recurrente** (≥ 2 días y < 50 % de las pasadas sensibles), **persistente** (≥ 50 %; se reporta aparte porque puede incluir agua estacional o acuicultura fuera de la máscara de referencia). Por parroquia: km² por clase (polígonos en `EPSG:32717`), recurrencia media de los píxeles inundados, días máximos y población en zona recurrente o persistente (WorldPop, fracción de píxel). Solo GFM: las delineaciones EMSR son de una sola fecha y no aportan recurrencia. Es relativa al periodo analizado; no es frecuencia histórica ni periodo de retorno.
 
 ### `D-005` — Sistemas de referencia
 - **Estado:** CERRADA
