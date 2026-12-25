@@ -621,6 +621,49 @@ def _short_label(text: str, max_len: int = 20, *, drop_parens: bool = False) -> 
     return clean if len(clean) <= max_len else clean[: max_len - 1] + "…"
 
 
+def _spread_label_positions(
+    points: list[tuple[float, float]],
+    widths: list[float],
+    *,
+    min_dy: float,
+    bounds: tuple[float, float, float, float],
+    max_iter: int = 30,
+) -> list[tuple[float, float]]:
+    """Separa verticalmente etiquetas cercanas para evitar solapamientos en el mapa."""
+    n = len(points)
+    if n < 2:
+        return list(points)
+    x_min, y_min, x_max, y_max = bounds
+    xs = [float(p[0]) for p in points]
+    ys = [float(p[1]) for p in points]
+
+    for _ in range(max_iter):
+        moved = False
+        for i in range(n):
+            for j in range(i + 1, n):
+                min_dx = 0.5 * (widths[i] + widths[j])
+                dx = xs[j] - xs[i]
+                dy = ys[j] - ys[i]
+                if abs(dx) < min_dx and abs(dy) < min_dy:
+                    overlap_y = min_dy - abs(dy)
+                    step = 0.55 * overlap_y
+                    if dy >= 0:
+                        ys[i] -= step
+                        ys[j] += step
+                    else:
+                        ys[i] += step
+                        ys[j] -= step
+                    moved = True
+        for i in range(n):
+            half_w = min(0.5 * widths[i], 0.45 * (x_max - x_min))
+            xs[i] = min(max(xs[i], x_min + half_w), x_max - half_w)
+            half_h = min(0.5 * min_dy, 0.45 * (y_max - y_min))
+            ys[i] = min(max(ys[i], y_min + half_h), y_max - half_h)
+        if not moved:
+            break
+    return list(zip(xs, ys))
+
+
 def _slugify(name: str) -> str:
     table = str.maketrans("áéíóúÁÉÍÓÚñÑ ", "aeiouAEIOUnN_")
     cleaned = "".join(ch for ch in name.translate(table).lower() if ch.isalnum() or ch == "_")
@@ -870,15 +913,34 @@ def render_canton_card(
     label_candidates = canton_gdf.sort_values(
         ["pct_inundada", "area_km2"], ascending=[False, False]
     ).head(10)
-    for _, row in label_candidates.iterrows():
+    data_w_lbl = (maxx + dx) - (minx - dx)
+    data_h_lbl = (maxy + dy) - (miny - dy)
+    raw_pts: list[tuple[float, float]] = []
+    label_texts: list[str] = []
+    label_widths: list[float] = []
+    label_rows = list(label_candidates.iterrows())
+    for _, row in label_rows:
         pt = row.geometry.representative_point()
         suffix = " (!)" if bool(row["cobertura_baja"]) else ""
         base_name = _short_label(str(row["parroquia"]), max_len=15, drop_parens=True)
+        txt = f"{base_name}{suffix}"
+        raw_pts.append((float(pt.x), float(pt.y)))
+        label_texts.append(txt)
+        label_widths.append(max(len(txt) * data_w_lbl * 0.019, data_w_lbl * 0.16))
+
+    placed_pts = _spread_label_positions(
+        raw_pts,
+        label_widths,
+        min_dy=data_h_lbl * 0.058,
+        bounds=(minx - dx * 0.85, miny - dy * 0.85, maxx + dx * 0.85, maxy + dy * 0.85),
+    )
+
+    for (_, row), (lx, ly), txt in zip(label_rows, placed_pts, label_texts):
         text_color = "#ffffff" if (row["pct_inundada"] > vmax * 0.65) else "#0f172a"
         ax_map.text(
-            pt.x,
-            pt.y,
-            f"{base_name}{suffix}",
+            lx,
+            ly,
+            txt,
             fontsize=6.2,
             fontweight="bold" if row["pct_inundada"] > 0 else "normal",
             color=text_color,
