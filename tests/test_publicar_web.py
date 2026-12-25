@@ -189,3 +189,27 @@ def test_aborts_when_no_impact_metadata_found(tmp_path: Path) -> None:
     assert res.returncode != 0
     assert "_impacto_meta.json" in res.stderr
     assert not (dest / "index.html").exists()
+
+
+def test_whatsapp_audio_gallery_assets_and_markup() -> None:
+    repo_root = Path(__file__).resolve().parent.parent
+    audio_dir = repo_root / "docs" / "assets" / "whatsapp" / "audio"
+    expected_mp3 = (
+        "01_antes.mp3",
+        "02_durante.mp3",
+        "03_despues.mp3",
+        "04_mochila.mp3",
+        "05_estafas_911.mp3",
+    )
+    app_js = (repo_root / "docs" / "app.js").read_text(encoding="utf-8")
+    for name in expected_mp3:
+        mp3_path = audio_dir / name
+        assert mp3_path.exists(), name
+        assert mp3_path.stat().st_size > 10_000, name
+        assert f"./assets/whatsapp/audio/{name}" in app_js
+
+    assert 'preload="none"' in app_js
+    assert 'aria-label="${escapeHtml(card.audioLabel)}"' in app_js
+    assert "Voz generada con inteligencia artificial" in app_js
+    assert "Descargar MP3" in app_js
+    assert "autoplay" not in app_js.lower()

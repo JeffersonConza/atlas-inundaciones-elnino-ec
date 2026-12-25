@@ -16,6 +16,7 @@ Portal web estático e interactivo con estimaciones de exposición por inundaci�
   - Los Ríos (`fichas/los_rios/`): 13 cantones.
 - `assets/validacion/fig1_acuerdo_gfm_ems.png`: figura comparativa de acuerdo espacial entre Copernicus GFM y EMS.
 - `assets/whatsapp/`: 5 tarjetas verticales (`1080×1920 px`) con recomendaciones de fuentes oficiales (SNGR, ECU 911, MSP, ARCOTEL y MINTEL).
+- `assets/whatsapp/audio/`: 5 notas de voz MP3 para escuchar y reenviar junto a cada tarjeta (voz generada con inteligencia artificial).
 
 ## Vista previa local
 
