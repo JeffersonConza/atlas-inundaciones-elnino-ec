@@ -409,3 +409,13 @@ def test_export_web_geometries_writes_valid_geojson(tmp_path: Path) -> None:
     gfm_geom = gpd.read_file(out["gfm_geojson"]).geometry.union_all()
     emsr_geom = gpd.read_file(out["emsr_geojson"]).geometry.union_all()
     assert gfm_geom.intersection(emsr_geom).area < 1e-8
+
+
+def test_spread_label_positions_separates_overlapping_labels() -> None:
+    pts = [(50.0, 50.0), (52.0, 50.0)]
+    widths = [20.0, 20.0]
+    placed = report._spread_label_positions(pts, widths, min_dy=8.0, bounds=(0.0, 0.0, 100.0, 100.0))
+    assert len(placed) == 2
+    assert abs(placed[1][1] - placed[0][1]) >= 8.0 - 1e-6
+    for x, y in placed:
+        assert 0.0 <= x <= 100.0 and 0.0 <= y <= 100.0
