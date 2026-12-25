@@ -327,11 +327,13 @@ def recurrence_summary(processed_dir: Path | None = None, prov: str = PROV) -> s
 
 
 def render_outputs(processed_dir: Path | None = None, docs_dir: Path | None = None,
-                   cards: bool = True, prov: str = PROV) -> dict[str, object]:
+                   cards: bool = True, prov: str = PROV,
+                   cantons: list[str] | None = None) -> dict[str, object]:
     """Tablas, capas GeoJSON web, metadatos y fichas cantonales con ``atlas.report``.
 
     Manabí escribe en ``docs/data`` y ``docs/fichas`` (compatibilidad con rutas actuales);
     las demás provincias en ``docs/data/<prov>/`` y ``docs/fichas/<prov>/`` (T-83).
+    ``cantons``: solo esas fichas (``None`` = todas; lista vacía = ninguna).
     """
     from atlas import report
 
@@ -363,7 +365,7 @@ def render_outputs(processed_dir: Path | None = None, docs_dir: Path | None = No
         validation_file = processed_dir / VALIDATION_FILE
         if validation_file.exists():
             out["validacion"] = Path(shutil.copy2(validation_file, data_dir / VALIDATION_FILE))
-    if cards:
+    if cards and cantons != []:
         out["fichas"] = report.generate_all_canton_cards(
             parroquias,
             meta,
@@ -372,6 +374,7 @@ def render_outputs(processed_dir: Path | None = None, docs_dir: Path | None = No
             emsr_gdf=emsr_gdf,
             persistent_gdf=persistent_gdf,
             recurrence_df=recurrence_df,
+            cantons=cantons,
         )
     return out
 
@@ -395,38 +398,88 @@ def summary(processed_dir: Path | None = None, prov: str = PROV) -> str:
     )
 
 
-def figures_changed(previous_csv: Path | str, current_csv: Path | str, tol: float = 1e-6) -> bool:
-    """¿Cambiaron las cifras de impacto? Compara con tolerancia (no texto exacto).
+# Cifras de recurrencia que se muestran en fichas y web: si cambian, también hay actualización (D-014).
+# No se compara recurrencia_media_pct: cambia con cada pasada nueva aunque nada se inunde.
+RECURRENCE_CARD_COLUMNS = ["area_recurrente_km2", "area_persistente_km2", "poblacion_zona_recurrente"]
+
+
+def _changed_rows(previous_csv: Path | str, current_csv: Path | str, tol: float = 1e-6,
+                  columns: list[str] | None = None) -> pd.Series | None:
+    """Filas (por ``parroquia_codigo``) con cifras distintas, con tolerancia numérica.
+
+    ``None`` si no hay CSV anterior o cambió la estructura (columnas o parroquias).
+    """
+    prev_path, cur_path = Path(previous_csv), Path(current_csv)
+    if not prev_path.exists():
+        return None
+    prev = pd.read_csv(prev_path).set_index("parroquia_codigo").sort_index()
+    cur = pd.read_csv(cur_path).set_index("parroquia_codigo").sort_index()
+    if list(prev.columns) != list(cur.columns) or not prev.index.equals(cur.index):
+        return None
+    cols = [c for c in columns if c in cur.columns] if columns is not None else list(cur.columns)
+    num = [c for c in cols if pd.api.types.is_numeric_dtype(prev[c])]
+    other = [c for c in cols if c not in num]
+    a, b = prev[num].to_numpy(dtype=float), cur[num].to_numpy(dtype=float)
+    row_num = ~np.isclose(a, b, rtol=tol, atol=tol, equal_nan=True).all(axis=1)
+    row_other = (prev[other].astype(str) != cur[other].astype(str)).any(axis=1).to_numpy()
+    return pd.Series(row_num | row_other, index=cur.index)
+
+
+def figures_changed(previous_csv: Path | str, current_csv: Path | str, tol: float = 1e-6,
+                    columns: list[str] | None = None) -> bool:
+    """¿Cambiaron las cifras? Compara con tolerancia (no texto exacto).
 
     Distintas versiones de GEOS/PROJ dan diferencias de ~1e-12 que no son datos nuevos;
     sin esta tolerancia la Action abriría un PR cada semana aunque no haya pasadas nuevas.
     """
-    prev_path, cur_path = Path(previous_csv), Path(current_csv)
-    if not prev_path.exists():
-        return True
-    prev = pd.read_csv(prev_path).set_index("parroquia_codigo").sort_index()
-    cur = pd.read_csv(cur_path).set_index("parroquia_codigo").sort_index()
-    if list(prev.columns) != list(cur.columns) or not prev.index.equals(cur.index):
-        return True
-    num = prev.select_dtypes("number").columns
-    other = prev.columns.difference(num)
-    if not prev[other].equals(cur[other]):
-        return True
-    a, b = prev[num].to_numpy(dtype=float), cur[num].to_numpy(dtype=float)
-    return not np.allclose(a, b, rtol=tol, atol=tol, equal_nan=True)
+    rows = _changed_rows(previous_csv, current_csv, tol, columns)
+    return True if rows is None else bool(rows.any())
+
+
+def changed_cantons(previous_csv: Path | str, current_csv: Path | str, tol: float = 1e-6,
+                    columns: list[str] | None = None) -> list[str] | None:
+    """Cantones con al menos una parroquia cuyas cifras cambiaron (misma tolerancia que ``figures_changed``).
+
+    Devuelve ``None`` (= regenerar todas las fichas) si no hay CSV anterior o cambió su estructura
+    (columnas o parroquias); ``[]`` si nada cambió. Así el bot no reescribe ~50 MB de fichas
+    idénticas en cada actualización (D-014).
+    """
+    rows = _changed_rows(previous_csv, current_csv, tol, columns)
+    if rows is None:
+        return None
+    cur = pd.read_csv(current_csv).set_index("parroquia_codigo").sort_index()
+    return sorted(cur.loc[rows.to_numpy(), "canton"].astype(str).unique())
+
+
+def cards_to_regenerate(previous_dir: Path | str, prov: str, current_dir: Path | None = None) -> list[str] | None:
+    """Cantones de ``prov`` cuyas cifras de impacto o de recurrencia (las de la ficha) cambiaron."""
+    previous_dir, current_dir = Path(previous_dir), current_dir or _processed_root()
+    impact_name, rec_name = f"{prov}_impacto_parroquias.csv", f"{prov}_recurrencia_parroquias.csv"
+    out = changed_cantons(previous_dir / impact_name, current_dir / impact_name)
+    if out is None:
+        return None
+    if (current_dir / rec_name).exists():
+        rec = changed_cantons(previous_dir / rec_name, current_dir / rec_name, columns=RECURRENCE_CARD_COLUMNS)
+        if rec is None:
+            return None
+        out = sorted(set(out) | set(rec))
+    return out
 
 
 def any_figures_changed(previous: Path | str, current_dir: Path | None = None) -> bool:
-    """``previous`` es un CSV (Manabí, compatibilidad) o una carpeta con ``<prov>_impacto_parroquias.csv``.
+    """``previous`` es un CSV (Manabí, compatibilidad) o una carpeta con los CSV anteriores.
 
-    Hay cambios si alguna provincia actual difiere de su versión anterior o no tenía versión anterior.
+    Hay cambios si alguna provincia difiere en ``<prov>_impacto_parroquias.csv`` o en las cifras de
+    recurrencia de la ficha (``<prov>_recurrencia_parroquias.csv``), o no tenía versión anterior.
     """
     current_dir = current_dir or _processed_root()
     previous = Path(previous)
     if previous.is_file() or not previous.exists():
         return figures_changed(previous, current_dir / "manabi_impacto_parroquias.csv")
-    currents = sorted(current_dir.glob("*_impacto_parroquias.csv"))
-    return any(figures_changed(previous / cur.name, cur) for cur in currents)
+    impacts = sorted(current_dir.glob("*_impacto_parroquias.csv"))
+    recs = sorted(current_dir.glob("*_recurrencia_parroquias.csv"))
+    return (any(figures_changed(previous / cur.name, cur) for cur in impacts)
+            or any(figures_changed(previous / cur.name, cur, columns=RECURRENCE_CARD_COLUMNS) for cur in recs))
 
 
 def short_summary(processed_dir: Path | None = None, provs: list[str] | None = None) -> str:
@@ -452,6 +505,11 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--usar-cache", action="store_true", help="Reutilizar el acumulado GFM si ya cubre el corte")
     parser.add_argument("--provincias", default=",".join(config.PROVINCIAS),
                         help=f"Claves separadas por coma (por defecto todas: {','.join(config.PROVINCIAS)})")
+    parser.add_argument("--anterior", metavar="CARPETA",
+                        help="Carpeta con los *_impacto_parroquias.csv previos: solo se regeneran las fichas de "
+                             "los cantones cuyas cifras cambiaron (sin CSV previo: todas)")
+    parser.add_argument("--todas-las-fichas", action="store_true",
+                        help="Regenerar todas las fichas aunque sus cifras no cambien (p. ej. tras cambiar el diseño)")
     parser.add_argument("--comparar", metavar="ANTERIOR",
                         help="Solo compara con un CSV o carpeta de CSV anteriores: código 0 si cambiaron, 2 si no (1 = error)")
     args = parser.parse_args(argv)
@@ -468,7 +526,11 @@ def main(argv: list[str] | None = None) -> None:
         print(f"== {config.provincia(prov)['nombre']} ==", flush=True)
         run_impact(args.hasta, refresh_stack=not args.usar_cache, progress=True, prov=prov)
         run_recurrence(args.hasta, prov=prov)  # reutiliza el acumulado recién construido
-        render_outputs(cards=not args.sin_fichas, prov=prov)
+        cantons = None
+        if args.anterior and not args.todas_las_fichas:
+            cantons = cards_to_regenerate(args.anterior, prov)
+            print(f"Fichas a regenerar: {'todas' if cantons is None else len(cantons)}", flush=True)
+        render_outputs(cards=not args.sin_fichas, prov=prov, cantons=cantons)
         gc.collect()  # libera el acumulado antes de la siguiente provincia (memoria acotada)
     for prov in provs:
         print(f"{config.provincia(prov)['nombre']}: {summary(prov=prov)}")

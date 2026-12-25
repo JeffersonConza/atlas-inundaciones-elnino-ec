@@ -67,7 +67,8 @@ def test_summary_from_package(tmp_path):
 def test_main_parses_arguments(monkeypatch):
     calls = {"provs": []}
     monkeypatch.setattr(pipeline, "run_impact", lambda end, **kw: (calls.update(end=end, **kw), calls["provs"].append(kw["prov"])))
-    monkeypatch.setattr(pipeline, "render_outputs", lambda cards=True, prov="manabi": calls.update(cards=cards))
+    monkeypatch.setattr(pipeline, "render_outputs",
+                        lambda cards=True, prov="manabi", cantons=None: calls.update(cards=cards, cantons=cantons))
     monkeypatch.setattr(pipeline, "run_recurrence", lambda end, **kw: calls.update(rec_end=end))
     monkeypatch.setattr(pipeline, "recurrence_summary", lambda prov="manabi": "rec")
     monkeypatch.setattr(pipeline, "summary", lambda prov="manabi": "ok")
@@ -267,3 +268,78 @@ def test_render_outputs_non_main_province_exports_web_geojson(tmp_path):
         assert gj["type"] == "FeatureCollection" and gj["features"], name
     assert set(out["geojson"]) == {"parroquias_geojson", "gfm_geojson", "persistentes_geojson"}
     assert not (docs / "data" / "manabi_parroquias_web.geojson").exists()
+
+
+def _impact_csv(path, values, cantons=("C1", "C1", "C2")):
+    pd.DataFrame({"parroquia_codigo": ["A", "B", "D"], "parroquia": ["A", "B", "D"], "canton": list(cantons),
+                  "area_inundada_km2": values}).to_csv(path, index=False)
+
+
+def test_changed_cantons(tmp_path):
+    prev, cur = tmp_path / "prev.csv", tmp_path / "cur.csv"
+    _impact_csv(prev, [1.0, 2.0, 3.0])
+    _impact_csv(cur, [1.0 + 1e-12, 2.0, 3.0])  # ruido numérico: nada que regenerar
+    assert pipeline.changed_cantons(prev, cur) == []
+    _impact_csv(cur, [1.0, 2.5, 3.0])  # cambia B → solo su cantón
+    assert pipeline.changed_cantons(prev, cur) == ["C1"]
+    _impact_csv(cur, [1.0, 2.0, 3.0], cantons=("C1", "C1", "C2 nuevo"))  # texto distinto también cuenta
+    assert pipeline.changed_cantons(prev, cur) == ["C2 nuevo"]
+    assert pipeline.changed_cantons(tmp_path / "no_existe.csv", cur) is None  # sin anterior: todas
+    pd.read_csv(cur).iloc[:2].to_csv(cur, index=False)  # cambian las parroquias: todas
+    assert pipeline.changed_cantons(prev, cur) is None
+
+
+def test_main_with_previous_only_regenerates_changed_cards(monkeypatch, tmp_path):
+    calls = []
+    for name in ("run_impact", "run_recurrence"):
+        monkeypatch.setattr(pipeline, name, lambda *a, **k: None)
+    monkeypatch.setattr(pipeline, "render_outputs", lambda cards=True, prov="manabi", cantons=None: calls.append(cantons))
+    for name in ("summary", "recurrence_summary"):
+        monkeypatch.setattr(pipeline, name, lambda prov=None: "")
+    monkeypatch.setattr(pipeline, "short_summary", lambda provs=None: "")
+    monkeypatch.setattr(pipeline, "_processed_root", lambda: tmp_path / "cur")
+    (tmp_path / "cur").mkdir()
+    (tmp_path / "prev").mkdir()
+    _impact_csv(tmp_path / "prev" / "manabi_impacto_parroquias.csv", [1.0, 2.0, 3.0])
+    _impact_csv(tmp_path / "cur" / "manabi_impacto_parroquias.csv", [1.0, 2.0, 4.0])
+    pipeline.main(["--provincias", "manabi", "--anterior", str(tmp_path / "prev")])
+    assert calls == [["C2"]]
+    pipeline.main(["--provincias", "manabi", "--anterior", str(tmp_path / "prev"), "--todas-las-fichas"])
+    assert calls[-1] is None
+
+
+def test_render_outputs_skips_cards_when_nothing_changed(tmp_path, monkeypatch):
+    from atlas import report
+
+    processed = _package(tmp_path / "p")
+    called = []
+    monkeypatch.setattr(report, "generate_all_canton_cards", lambda *a, **k: called.append(k.get("cantons")))
+    pipeline.render_outputs(processed, tmp_path / "docs", cards=True, cantons=[])
+    assert called == []
+    pipeline.render_outputs(processed, tmp_path / "docs", cards=True, cantons=["C"])
+    assert called == [["C"]]
+
+
+def _rec_csv(path, recurrente, media=(10.0, 20.0, 30.0)):
+    pd.DataFrame({"parroquia_codigo": ["A", "B", "D"], "parroquia": ["A", "B", "D"], "canton": ["C1", "C1", "C2"],
+                  "area_recurrente_km2": recurrente, "area_persistente_km2": [0.0, 0.0, 0.0],
+                  "poblacion_zona_recurrente": [0.0, 0.0, 0.0], "recurrencia_media_pct": list(media)}
+                 ).to_csv(path, index=False)
+
+
+def test_recurrence_changes_count_for_cards_and_pr(tmp_path):
+    prev, cur = tmp_path / "prev", tmp_path / "cur"
+    prev.mkdir(); cur.mkdir()
+    for d in (prev, cur):
+        _impact_csv(d / "guayas_impacto_parroquias.csv", [1.0, 2.0, 3.0])
+    _rec_csv(prev / "guayas_recurrencia_parroquias.csv", [0.5, 0.0, 1.0])
+    # Solo cambia la recurrencia media (pasada nueva sin inundación): ni PR ni fichas
+    _rec_csv(cur / "guayas_recurrencia_parroquias.csv", [0.5, 0.0, 1.0], media=(11.0, 21.0, 31.0))
+    assert pipeline.any_figures_changed(prev, cur) is False
+    assert pipeline.cards_to_regenerate(prev, "guayas", cur) == []
+    # Cambia el área recurrente de D (sin cambio de impacto): PR y ficha de su cantón
+    _rec_csv(cur / "guayas_recurrencia_parroquias.csv", [0.5, 0.0, 1.5])
+    assert pipeline.any_figures_changed(prev, cur) is True
+    assert pipeline.cards_to_regenerate(prev, "guayas", cur) == ["C2"]
+    (prev / "guayas_recurrencia_parroquias.csv").unlink()  # sin recurrencia anterior: todas
+    assert pipeline.cards_to_regenerate(prev, "guayas", cur) is None
