@@ -20,6 +20,8 @@ de la máscara de exclusión, así que el denominador son los días en que el p�
 
 from __future__ import annotations
 
+import warnings
+
 import json
 import math
 from collections import defaultdict
@@ -148,7 +150,15 @@ def aoi_grid(aoi: gpd.GeoDataFrame, crs: str) -> tuple[Affine, int, int]:
 
 
 def _read_item(item, grid: Affine, width: int, height: int, with_exclusion: bool):
-    """Lee la porción del ítem que cae en la malla; devuelve (fila, col, flood, excl) o None."""
+    """Lee la porción del ítem que cae en la malla; devuelve (fila, col, flood, excl) o None.
+
+    Algunos ítems de GFM vienen sin ``exclusion_mask`` (7 de 715 en Guayas/Los Ríos, dic-2026).
+    Sin máscara no se sabe dónde la detección es fiable, así que el ítem se descarta entero
+    (ni observado, ni sensible, ni inundado) para no inflar ``flood_days`` frente a ``sens_days``.
+    """
+    if with_exclusion and EXCLUSION_ASSET not in item.assets:
+        warnings.warn(f"GFM: {item.id} sin {EXCLUSION_ASSET}; se descarta", stacklevel=2)
+        return None
     with rasterio.Env(**GDAL_ENV):
         with rasterio.open(item.assets[FLOOD_ASSET].href) as src:
             # desplazamiento entero entre el tile y la malla (misma resolución y alineación)
