@@ -50,15 +50,14 @@ jobs:
           path: |
             data/raw/exposure
             data/raw/emsr
-          key: exposicion-emsr-v1
+          key: exposicion-emsr-v2-provincias  # v2: incluye cachés de Guayas y Los Ríos (D-013)
 
       - name: Ejecutar el flujo del atlas
         env:
           HASTA_INPUT: ${{ inputs.hasta }}   # por env, no interpolado en el script (evita inyección)
         run: |
-          if [ -f data/processed/manabi_impacto_parroquias.csv ]; then
-            cp data/processed/manabi_impacto_parroquias.csv "$RUNNER_TEMP/impacto_anterior.csv"
-          fi
+          mkdir -p "$RUNNER_TEMP/impacto_anterior"
+          cp data/processed/*_impacto_parroquias.csv "$RUNNER_TEMP/impacto_anterior/" 2>/dev/null || true
           python -m atlas.pipeline ${HASTA_INPUT:+--hasta "$HASTA_INPUT"} | tee pipeline.log
           tail -n 2 pipeline.log | head -n 1 > resumen.txt
 
@@ -69,7 +68,7 @@ jobs:
           # Solo si cambiaron las cifras (con tolerancia: el ruido numérico entre librerías no cuenta)
           # 0 = cambiaron, 2 = sin cambios, otro = error (no se confunde un fallo con "sin cambios")
           set +e
-          python -m atlas.pipeline --comparar "$RUNNER_TEMP/impacto_anterior.csv"
+          python -m atlas.pipeline --comparar "$RUNNER_TEMP/impacto_anterior"
           rc=$?
           set -e
           if [ "$rc" -eq 2 ]; then echo "No se abre PR."; exit 0; fi
