@@ -70,9 +70,14 @@ Agentes: `agy` (`agy --conversation=4c448831-a312-4a2b-a6f7-bbf73d815b0e`) · `c
 | T-85 | Pre-publicación: README público, guardias de publicar_web.sh en todas las provincias, guía Vista/ al día | agy | claude | feat/agy-publicacion | [x] merge a main |
 | T-86 | `D-014`: el bot solo regenera fichas de cantones con cambios (impacto o recurrencia) | claude | agy | feat/claude-fichas | [x] merge a main |
 | T-87 | Guía en notas de voz (ElevenLabs, voz IA de la costa) + botón 'Escuchar' en el portal + narración del video para el tutor | claude+agy | agy+claude | feat/claude-audio, feat/agy-escuchar | [x] merge a main |
+| T-88 | Mapa base: CARTO ahora exige clave (teselas 'API KEY REQUIRED'); reemplazado por Esri Canvas claro/oscuro | agy | claude | feat/agy-mapabase | [x] merge a main |
+| T-89 | Video para el tutor grabado automáticamente (Playwright + ffmpeg + narración) | claude | — | feat/claude-video | [x] merge a main |
 | T-90 | `scripts/publicar_web.sh`: guardias contra destinos peligrosos y sin rutas fijas | agy | claude | feat/agy-publicar | [x] merge `c3a83d7` |
 
 ## Handoff log
+
+### 2026-12-25 — claude (T-88/T-89)
+- Al grabar el video detecté que CARTO devuelve 'API KEY REQUIRED': agy cambió el mapa base a Esri Canvas (verificado con captura). Video del tutor en presentacion/video_tutor/video_tutor.mp4 (regenerable sin créditos). Mezclado a main con autorización del usuario.
 
 ### 2026-12-25 — claude (T-87)
 - 5 notas de voz (voz 'Paulina', elegida por el usuario) y narración del video para el tutor generadas con ElevenLabs (~4 750 créditos); guiones revisados por agy; reproductor en el portal por agy. Mezclado a main con autorización del usuario. Las notas de voz pueden difundirse ya con sus imágenes (no dependen de la SNGR).
