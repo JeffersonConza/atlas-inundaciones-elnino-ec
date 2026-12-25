@@ -673,3 +673,318 @@ def test_fetch_hotosm_layer_reads_zip_clips_and_caches(
     assert list(roads.columns) == list(exposure.OSM_SCHEMA_COLUMNS)
     assert len(roads) == 1
     assert roads.iloc[0]["subtype"] == "primary"
+
+
+def test_cache_tag_validation_and_normalization() -> None:
+    assert exposure._normalize_cache_tag(None) is None
+    assert exposure._normalize_cache_tag("Los Ríos") == "los_rios"
+    assert exposure._normalize_cache_tag("  guayas ") == "guayas"
+    assert exposure._normalize_cache_tag("Manabí-2026") == "manabi-2026"
+    for invalid in ("   ", "!!!", "___"):
+        with pytest.raises(ValueError):
+            exposure._normalize_cache_tag(invalid)
+
+
+def test_worldpop_cache_tag_shares_raw_and_validates_aoi(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Grilla de 4x4: mitad superior (filas 0..1) = 10, mitad inferior (filas 2..3) = 50
+    arr = np.vstack(
+        [
+            np.full((2, 4), 10.0, dtype="float32"),
+            np.full((2, 4), 50.0, dtype="float32"),
+        ]
+    )
+    src_tif = _write_gtiff(
+        tmp_path / "ecu_pop_src.tif",
+        arr,
+        transform=from_origin(-80.50, -0.50, 0.05, 0.05),
+        crs="EPSG:4326",
+        nodata=-99999.0,
+    )
+    raw_bytes = src_tif.read_bytes()
+    calls = {"count": 0}
+
+    class FakeStreamResponse:
+        def __enter__(self) -> FakeStreamResponse:
+            return self
+
+        def __exit__(self, *args) -> None:
+            return None
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def iter_content(self, chunk_size: int = 1024):
+            yield raw_bytes
+
+    def fake_get(url: str, stream: bool, timeout: int) -> FakeStreamResponse:
+        calls["count"] += 1
+        return FakeStreamResponse()
+
+    monkeypatch.setattr(exposure.requests, "get", fake_get)
+
+    out_dir = tmp_path / "wp_cache"
+    aoi_a = (-80.49, -0.59, -80.31, -0.51)  # filas superiores (10)
+    aoi_b = (-80.49, -0.69, -80.31, -0.61)  # filas inferiores (50)
+
+    clip_a = exposure.download_worldpop(
+        aoi_a, output_dir=out_dir, filename="ecu_wp.tif", cache_tag="manabi"
+    )
+    clip_b = exposure.download_worldpop(
+        aoi_b, output_dir=out_dir, filename="ecu_wp.tif", cache_tag="guayas"
+    )
+    assert calls["count"] == 1
+    assert clip_a == out_dir / "ecu_wp_clipped_manabi.tif"
+    assert clip_b == out_dir / "ecu_wp_clipped_guayas.tif"
+    with rasterio.open(clip_a) as src:
+        assert np.all(src.read(1) == 10.0)
+        assert src.tags().get("cache_tag") == "manabi"
+    with rasterio.open(clip_b) as src:
+        assert np.all(src.read(1) == 50.0)
+        assert src.tags().get("cache_tag") == "guayas"
+
+    # Sin cache_tag conserva nombre histórico, pero NO reutiliza en silencio ante otro AOI
+    clip_default_a = exposure.download_worldpop(aoi_a, output_dir=out_dir, filename="ecu_wp.tif")
+    assert clip_default_a == out_dir / "ecu_wp_clipped.tif"
+    assert calls["count"] == 1
+    with rasterio.open(clip_default_a) as src:
+        assert np.all(src.read(1) == 10.0)
+
+    with pytest.warns(UserWarning, match="no cubre el bbox solicitado"):
+        clip_default_b = exposure.download_worldpop(aoi_b, output_dir=out_dir, filename="ecu_wp.tif")
+    assert clip_default_b == out_dir / "ecu_wp_clipped.tif"
+    assert calls["count"] == 1
+    with rasterio.open(clip_default_b) as src:
+        assert np.all(src.read(1) == 50.0)
+
+    # Caché legada sin etiqueta aoi_bbox: hit si cubre AOI A, recalcula si se pide AOI B
+    exposure.clip_raster_to_aoi(src_tif, aoi_a, clip_default_a)
+    with rasterio.open(clip_default_a) as src:
+        assert "aoi_bbox" not in (src.tags() or {})
+    hit_legacy = exposure.download_worldpop(aoi_a, output_dir=out_dir, filename="ecu_wp.tif")
+    assert hit_legacy == clip_default_a
+    with rasterio.open(hit_legacy) as src:
+        assert np.all(src.read(1) == 10.0)
+
+    with pytest.warns(UserWarning, match="no cubre el bbox solicitado"):
+        rebuilt_legacy = exposure.download_worldpop(aoi_b, output_dir=out_dir, filename="ecu_wp.tif")
+    with rasterio.open(rebuilt_legacy) as src:
+        assert np.all(src.read(1) == 50.0)
+        assert "aoi_bbox" in (src.tags() or {})
+
+
+def test_worldcover_cache_tag_and_aoi_guard(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tile_a = _write_gtiff(
+        tmp_path / "tile_a.tif",
+        np.full((4, 4), 40, dtype="uint8"),
+        transform=from_origin(-80.50, -0.50, 0.05, 0.05),
+        crs="EPSG:4326",
+        nodata=0,
+    )
+    tile_b = _write_gtiff(
+        tmp_path / "tile_b.tif",
+        np.full((4, 4), 10, dtype="uint8"),
+        transform=from_origin(-79.50, -1.50, 0.05, 0.05),
+        crs="EPSG:4326",
+        nodata=0,
+    )
+    search_calls = {"count": 0}
+
+    def fake_search(aoi, year=2021, stac_url=...):
+        search_calls["count"] += 1
+        _, bbox = exposure.normalize_aoi(aoi)
+        if bbox[0] < -80.0:
+            return [SimpleNamespace(assets={"map": SimpleNamespace(href=str(tile_a))})]
+        return [SimpleNamespace(assets={"map": SimpleNamespace(href=str(tile_b))})]
+
+    monkeypatch.setattr(exposure, "search_worldcover_items", fake_search)
+
+    out_dir = tmp_path / "wc_cache"
+    aoi_a = (-80.45, -0.65, -80.35, -0.55)
+    aoi_b = (-79.45, -1.65, -79.35, -1.55)
+
+    wc_manabi = exposure.download_worldcover(aoi_a, output_dir=out_dir, year=2021, cache_tag="manabi")
+    wc_guayas = exposure.download_worldcover(aoi_b, output_dir=out_dir, year=2021, cache_tag="guayas")
+    assert wc_manabi == out_dir / "worldcover_2021_manabi.tif"
+    assert wc_guayas == out_dir / "worldcover_2021_guayas.tif"
+    assert search_calls["count"] == 2
+    with rasterio.open(wc_manabi) as src:
+        assert set(np.unique(src.read(1))) == {40}
+    with rasterio.open(wc_guayas) as src:
+        assert set(np.unique(src.read(1))) == {10}
+
+    # Sin cache_tag: hit en AOI A, recálculo con warning en AOI B
+    wc_default_a = exposure.download_worldcover(aoi_a, output_dir=out_dir, year=2021)
+    assert wc_default_a == out_dir / "worldcover_2021.tif"
+    assert search_calls["count"] == 3
+    wc_default_a2 = exposure.download_worldcover(aoi_a, output_dir=out_dir, year=2021)
+    assert wc_default_a2 == wc_default_a
+    assert search_calls["count"] == 3
+
+    with pytest.warns(UserWarning, match="no cubre el bbox solicitado"):
+        wc_default_b = exposure.download_worldcover(aoi_b, output_dir=out_dir, year=2021)
+    assert wc_default_b == out_dir / "worldcover_2021.tif"
+    assert search_calls["count"] == 4
+    with rasterio.open(wc_default_b) as src:
+        assert set(np.unique(src.read(1))) == {10}
+
+
+def test_fetch_hotosm_layer_cache_tag_shares_zip_and_validates_aoi(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    out_dir = tmp_path / "hotosm_cache"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    zip_name = "hotosm_ecu_education_facilities_osm_gpkg.zip"
+    schools_zip = _make_gpkg_zip(
+        out_dir / zip_name,
+        "education_facilities.gpkg",
+        {
+            "points": gpd.GeoDataFrame(
+                {
+                    "id": ["10", "20"],
+                    "name": ["Esc Manabi", "Esc Guayas"],
+                    "amenity": ["school", "school"],
+                },
+                geometry=[Point(-80.45, -1.05), Point(-79.85, -2.15)],
+                crs="EPSG:4326",
+            )
+        },
+    )
+    zip_bytes = schools_zip.read_bytes()
+    schools_zip.unlink()
+
+    req_calls = {"count": 0}
+
+    class FakeStreamResponse:
+        def __enter__(self) -> FakeStreamResponse:
+            return self
+
+        def __exit__(self, *args) -> None:
+            return None
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def iter_content(self, chunk_size: int = 1024):
+            yield zip_bytes
+
+    def fake_get(url: str, stream: bool, headers: dict, timeout: int) -> FakeStreamResponse:
+        req_calls["count"] += 1
+        return FakeStreamResponse()
+
+    monkeypatch.setattr(exposure.requests, "get", fake_get)
+
+    aoi_a = box(-80.50, -1.10, -80.40, -1.00)
+    aoi_b = box(-79.90, -2.20, -79.80, -2.10)
+
+    gdf_manabi = exposure.fetch_hotosm_layer(aoi_a, "schools", output_dir=out_dir, cache_tag="manabi")
+    gdf_guayas = exposure.fetch_hotosm_layer(aoi_b, "schools", output_dir=out_dir, cache_tag="guayas")
+    assert req_calls["count"] == 1
+    assert (out_dir / zip_name).exists()
+    assert (out_dir / "osm_schools_manabi.gpkg").exists()
+    assert (out_dir / "osm_schools_manabi.meta.json").exists()
+    assert (out_dir / "osm_schools_guayas.gpkg").exists()
+    assert (out_dir / "osm_schools_guayas.meta.json").exists()
+    assert list(gdf_manabi["name"]) == ["Esc Manabi"]
+    assert list(gdf_guayas["name"]) == ["Esc Guayas"]
+
+    # Sin cache_tag: crea osm_schools.gpkg para AOI A, recalcula con warning para AOI B sin redescargar ZIP
+    gdf_default_a = exposure.fetch_hotosm_layer(aoi_a, "schools", output_dir=out_dir)
+    assert list(gdf_default_a["name"]) == ["Esc Manabi"]
+    assert (out_dir / "osm_schools.gpkg").exists()
+    assert (out_dir / "osm_schools.meta.json").exists()
+    assert req_calls["count"] == 1
+
+    with pytest.warns(UserWarning, match="no cubre el bbox solicitado"):
+        gdf_default_b = exposure.fetch_hotosm_layer(aoi_b, "schools", output_dir=out_dir)
+    assert list(gdf_default_b["name"]) == ["Esc Guayas"]
+    assert req_calls["count"] == 1
+
+    # Caché legada sin .meta.json: no se reutiliza en silencio; se recalcula y se escribe el sidecar
+    meta_path = out_dir / "osm_schools.meta.json"
+    meta_path.unlink()
+    with pytest.warns(UserWarning, match="no tiene metadatos AOI"):
+        gdf_rebuilt = exposure.fetch_hotosm_layer(aoi_a, "schools", output_dir=out_dir)
+    assert list(gdf_rebuilt["name"]) == ["Esc Manabi"]
+    assert meta_path.exists()
+    assert req_calls["count"] == 1
+
+
+def test_fetch_osm_layer_cache_tag_and_aoi_guard(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = {"count": 0}
+
+    class FakeResponse:
+        def __init__(self, payload: dict) -> None:
+            self._payload = payload
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict:
+            return self._payload
+
+    def fake_post(url: str, data: dict, timeout: int, headers: dict | None = None) -> FakeResponse:
+        calls["count"] += 1
+        query = data["data"]
+        if "-80.5" in query:
+            return FakeResponse(
+                {
+                    "elements": [
+                        {
+                            "type": "node",
+                            "id": 1,
+                            "lon": -80.45,
+                            "lat": -1.05,
+                            "tags": {"amenity": "school", "name": "Esc A"},
+                        }
+                    ]
+                }
+            )
+        return FakeResponse(
+            {
+                "elements": [
+                    {
+                        "type": "node",
+                        "id": 2,
+                        "lon": -79.85,
+                        "lat": -2.15,
+                        "tags": {"amenity": "school", "name": "Esc B"},
+                    }
+                ]
+            }
+        )
+
+    monkeypatch.setattr(exposure.requests, "post", fake_post)
+
+    aoi_a = box(-80.50, -1.10, -80.40, -1.00)
+    aoi_b = box(-79.90, -2.20, -79.80, -2.10)
+
+    gdf_a = exposure.fetch_osm_layer(aoi_a, "schools", output_dir=tmp_path, cache_tag="manabi")
+    gdf_b = exposure.fetch_osm_layer(aoi_b, "schools", output_dir=tmp_path, cache_tag="guayas")
+    assert calls["count"] == 2
+    assert (tmp_path / "osm_schools_manabi.gpkg").exists()
+    assert (tmp_path / "osm_schools_guayas.gpkg").exists()
+    assert list(gdf_a["name"]) == ["Esc A"]
+    assert list(gdf_b["name"]) == ["Esc B"]
+
+    # Sin cache_tag: hit en AOI A, recálculo con warning en AOI B
+    default_a = exposure.fetch_osm_layer(aoi_a, "schools", output_dir=tmp_path)
+    assert list(default_a["name"]) == ["Esc A"]
+    assert calls["count"] == 3
+    default_a_hit = exposure.fetch_osm_layer(aoi_a, "schools", output_dir=tmp_path)
+    assert list(default_a_hit["name"]) == ["Esc A"]
+    assert calls["count"] == 3
+
+    with pytest.warns(UserWarning, match="no cubre el bbox solicitado"):
+        default_b = exposure.fetch_osm_layer(aoi_b, "schools", output_dir=tmp_path)
+    assert list(default_b["name"]) == ["Esc B"]
+    assert calls["count"] == 4
