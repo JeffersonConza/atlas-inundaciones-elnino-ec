@@ -1,8 +1,8 @@
 # Video para el tutor (T-03) — guion de ~90 s
 
 - **Uso:** interno, para explicar el proyecto al tutor y pedir su respaldo. No es material público.
-- **Grabación de pantalla:** la hace el usuario (OBS o la barra de juegos de Windows, `Win + G`), con el portal abierto en `http://localhost:8000` (`cd docs && python -m http.server 8000`).
-- **Narración:** `narracion.mp3` (voz de Paulina, ElevenLabs, generada con IA). Se monta debajo de la grabación con cualquier editor (Clipchamp viene con Windows).
+- **Video listo:** `video_tutor.mp4` (~73 s, 1280×720). Se graba solo, sin intervención: `grabar_video.py` recorre el portal con un navegador automático (Playwright) sincronizado con las pausas de la narración y une imagen y voz con ffmpeg. Volver a correrlo cuando cambien las cifras: `/usr/bin/python3 presentacion/video_tutor/grabar_video.py` (no gasta créditos).
+- **Narración:** `narracion.mp3` (voz de Paulina, ElevenLabs, generada con IA).
 
 ## Qué mostrar en cada parte
 
