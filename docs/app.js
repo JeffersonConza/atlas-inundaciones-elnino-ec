@@ -1,12 +1,80 @@
 "use strict";
 
+const DISCLAIMER_TEXT = "Estimación satelital independiente, no es cifra oficial.";
+
 const DEFAULT_LIMITATIONS = [
   "El radar Sentinel-1 subestima la inundación en zonas urbanas (agua entre edificios).",
   "Sentinel-1 no pasa a diario: inundaciones breves pueden no quedar registradas.",
   "Este método no detecta deslizamientos ni movimientos en masa.",
   "No incluye cultivos permanentes (cacao, plátano) ni pastos (solo WorldCover clase 40).",
   "GFM solo detecta agua fuera de su máscara de exclusión (relieve alto sobre el drenaje, vegetación densa, zonas urbanas, sombra de radar): las cifras son un mínimo detectado en llanuras.",
+  "Se excluyen del impacto las zonas con agua en el 50 % o más de las pasadas (posibles arrozales con riego o humedales, capa zonas_persistentes); en zonas arroceras parte del área restante aún puede ser riego y no inundación.",
 ];
+
+const PROVINCES = {
+  manabi: {
+    key: "manabi",
+    label: "Manabí",
+    dataDir: "./data",
+    cardsDir: "./fichas",
+    metaFile: "manabi_impacto_meta.json",
+    parrGeo: "manabi_parroquias_web.geojson",
+    gfmGeo: "manabi_inundacion_gfm_web.geojson",
+    emsrGeo: "manabi_inundacion_emsr_web.geojson",
+    persGeo: "manabi_zonas_persistentes_web.geojson",
+    recCsv: "manabi_recurrencia_parroquias.csv",
+    baseCsv: "manabi_exposicion_base.csv",
+    center: [-0.85, -80.15],
+    zoom: 8,
+    emsr: {
+      code: "EMSR939",
+      label: "San Vicente (EMSR939)",
+      canton: "San Vicente",
+      parish: "san vicente",
+      note: "Incluye capa complementaria EMSR939 (8-dic-2026).",
+      dateFallback: "2026-12-08",
+    },
+  },
+  guayas: {
+    key: "guayas",
+    label: "Guayas",
+    dataDir: "./data/guayas",
+    cardsDir: "./fichas/guayas",
+    metaFile: "guayas_impacto_meta.json",
+    parrGeo: "guayas_parroquias_web.geojson",
+    gfmGeo: "guayas_inundacion_gfm_web.geojson",
+    emsrGeo: "guayas_inundacion_emsr_web.geojson",
+    persGeo: "guayas_zonas_persistentes_web.geojson",
+    recCsv: "guayas_recurrencia_parroquias.csv",
+    baseCsv: null,
+    center: [-2.05, -79.95],
+    zoom: 8,
+    emsr: {
+      code: "EMSR936",
+      label: "Milagro (EMSR936)",
+      canton: "Milagro",
+      parish: "milagro",
+      note: "Incluye capa complementaria EMSR936 (17/18-nov-2026).",
+      dateFallback: "2026-11-17",
+    },
+  },
+  los_rios: {
+    key: "los_rios",
+    label: "Los Ríos",
+    dataDir: "./data/los_rios",
+    cardsDir: "./fichas/los_rios",
+    metaFile: "los_rios_impacto_meta.json",
+    parrGeo: "los_rios_parroquias_web.geojson",
+    gfmGeo: "los_rios_inundacion_gfm_web.geojson",
+    emsrGeo: null,
+    persGeo: "los_rios_zonas_persistentes_web.geojson",
+    recCsv: "los_rios_recurrencia_parroquias.csv",
+    baseCsv: null,
+    center: [-1.45, -79.5],
+    zoom: 9,
+    emsr: null,
+  },
+};
 
 const WHATSAPP_CARDS = [
   {
@@ -70,6 +138,7 @@ const BASEMAPS = {
 };
 
 const state = {
+  provinceKey: "manabi",
   mode: "loading", // "impact" | "baseline" | "empty"
   rows: [],
   sortKey: "poblacion_expuesta",
@@ -78,16 +147,17 @@ const state = {
   synthetic: false,
   meta: null,
   hasSensitiveCol: false,
-  emsrCantons: new Set(),
+  loadSeq: 0,
+  // Escalas coropléticas adaptativas
+  pctBreaks: [0.1, 0.5, 1.5],
+  popBreaks: [1, 20, 100, 500],
   // Leaflet
   map: null,
   baseLayer: null,
   parrLayer: null,
   gfmLayer: null,
+  persLayer: null,
   emsrLayer: null,
-  parrGeoJson: null,
-  gfmGeoJson: null,
-  emsrGeoJson: null,
   fullBounds: null,
   cantonBounds: new Map(),
   metric: "pct_inundada",
@@ -97,6 +167,10 @@ const state = {
   modalIndex: 0,
   lastFocused: null,
 };
+
+function currentProvince() {
+  return PROVINCES[state.provinceKey] || PROVINCES.manabi;
+}
 
 function slugify(name) {
   return String(name || "")
@@ -228,6 +302,11 @@ function initTheme() {
   }
 }
 
+function hideBanner() {
+  const bar = document.getElementById("status-banner");
+  if (bar) bar.classList.add("hidden");
+}
+
 function showBanner(type, message) {
   const bar = document.getElementById("status-banner");
   const text = document.getElementById("status-banner-text");
@@ -237,15 +316,52 @@ function showBanner(type, message) {
   text.textContent = message;
 }
 
+/* ---------------- Selector de provincia ---------------- */
+
+function updateProvinceButtons() {
+  document.querySelectorAll(".province-tab").forEach((btn) => {
+    const active = btn.getAttribute("data-prov") === state.provinceKey;
+    btn.classList.toggle("is-active", active);
+    btn.setAttribute("aria-selected", active ? "true" : "false");
+    btn.setAttribute("aria-pressed", active ? "true" : "false");
+  });
+}
+
+function syncProvinceQueryParam(key) {
+  const url = new URL(window.location.href);
+  if (key === "manabi") url.searchParams.delete("prov");
+  else url.searchParams.set("prov", key);
+  window.history.replaceState({}, "", url.toString());
+}
+
+function selectProvince(key) {
+  if (!PROVINCES[key] || key === state.provinceKey) return;
+  state.provinceKey = key;
+  state.query = "";
+  const search = document.getElementById("canton-search");
+  if (search) search.value = "";
+  updateProvinceButtons();
+  syncProvinceQueryParam(key);
+  loadData();
+}
+
 /* ---------------- Metadatos y KPIs ---------------- */
 
 function renderMetadata(meta) {
   state.meta = meta;
+  const prov = currentProvince();
   if (!meta) return;
-  setText("page-title", `Atlas de inundaciones El Niño 2026–27 — ${meta.provincia || "Manabí"}`);
+
+  const provName = meta.provincia || prov.label;
+  const nCant = state.rows.length;
+  const nParr = state.rows.reduce((acc, r) => acc + (toNum(r.n_parroquias) || 0), 0);
+
+  setText("page-title", `Atlas de inundaciones El Niño 2026–27 — ${provName}`);
   setText("period-line", `Periodo: ${meta.fecha_inicio || "2026-08-29"} → ${meta.fecha_corte || "—"}`);
+  setText("eyebrow-line", `Ecuador · ${provName} (${nParr} parroquias, ${nCant} cantones)`);
   const genDate = meta.generado_el ? String(meta.generado_el).slice(0, 10) : "";
   setText("generated-at", `D-009 v${meta.version_esquema || "1.0"}${genDate ? ` · ${genDate}` : ""}`);
+  setText("btn-reset-map", `Todo ${provName}`);
 
   if (Number.isFinite(toNum(meta.pct_area_sensible_provincia))) {
     setText("coverage-pill", `Área sensible GFM: ${fmtPct(meta.pct_area_sensible_provincia)}`);
@@ -255,10 +371,23 @@ function renderMetadata(meta) {
   const scopeNote = document.getElementById("scope-note");
   if (scopeNote) {
     if (meta.etiqueta_alcance) {
-      scopeNote.textContent = `Alcance: ${meta.etiqueta_alcance}.`;
+      scopeNote.textContent = `Alcance (${provName}): ${meta.etiqueta_alcance}. · ${meta.aviso || DISCLAIMER_TEXT}`;
       scopeNote.classList.remove("hidden");
     } else {
       scopeNote.classList.add("hidden");
+    }
+  }
+
+  const persNote = document.getElementById("persistent-note");
+  if (persNote) {
+    if (meta.criterio_persistentes) {
+      const km2 = Number.isFinite(toNum(meta.zonas_persistentes_excluidas_km2))
+        ? ` (${fmtNum(meta.zonas_persistentes_excluidas_km2, 2)} km² excluidos en ${provName})`
+        : "";
+      persNote.innerHTML = `<strong>Zonas persistentes (posibles arrozales / humedales):</strong> ${escapeHtml(meta.criterio_persistentes)}${escapeHtml(km2)}.`;
+      persNote.classList.remove("hidden");
+    } else {
+      persNote.classList.add("hidden");
     }
   }
 
@@ -288,7 +417,7 @@ function renderMetadata(meta) {
     if (fe.poblacion) items.push(["Población", fe.poblacion]);
     if (fe.osm) items.push(["Infraestructura OSM", fe.osm]);
     if (fe.cultivos) items.push(["Cultivos anuales", fe.cultivos]);
-    items.push(["Límites", "INEC vía HDX COD-AB Ecuador (75 parroquias, 22 cantones)"]);
+    items.push(["Límites", `INEC vía HDX COD-AB Ecuador (${nParr} parroquias, ${nCant} cantones)`]);
     items.forEach(([k, v]) => {
       const li = document.createElement("li");
       li.innerHTML = `<strong>${escapeHtml(k)}:</strong> ${escapeHtml(v)}`;
@@ -310,9 +439,42 @@ function renderMetadata(meta) {
     });
   }
 
+  const mapIntro = document.getElementById("map-intro");
+  if (mapIntro) {
+    const emsrPart = prov.emsr
+      ? `, la capa oficial ${prov.emsr.code} (rojo)`
+      : "";
+    mapIntro.textContent =
+      `Explora las ${nParr} parroquias de ${provName} con las extensiones acumuladas de Copernicus GFM (azul), ` +
+      `las zonas persistentes excluidas por posibles arrozales o humedales (verde oliva)${emsrPart}. ` +
+      "Haz clic en cualquier parroquia para ver sus cifras y abrir su ficha cantonal.";
+  }
+
+  const emsrBtn = document.getElementById("btn-focus-emsr");
+  const emsrWrap = document.getElementById("toggle-emsr-wrap");
+  if (emsrBtn) {
+    if (prov.emsr) {
+      emsrBtn.textContent = prov.emsr.label;
+      emsrBtn.classList.remove("hidden");
+    } else {
+      emsrBtn.classList.add("hidden");
+    }
+  }
+  if (emsrWrap) {
+    if (prov.emsr) {
+      setText("toggle-emsr-label", prov.emsr.code);
+      emsrWrap.classList.remove("hidden");
+    } else {
+      emsrWrap.classList.add("hidden");
+    }
+  }
+
   if (meta.sintetico) {
     state.synthetic = true;
     showBanner("danger", "DATOS DE PRUEBA (sintéticos): no representan una estimación real ni son publicables.");
+  } else {
+    state.synthetic = false;
+    hideBanner();
   }
 }
 
@@ -362,18 +524,34 @@ function renderKpis() {
 
 /* ---------------- Mapa interactivo Leaflet ---------------- */
 
+function computeScaleBreaks(parrData) {
+  const feats = (parrData && parrData.features) || [];
+  const maxPct = Math.max(0, ...feats.map((f) => toNum(f.properties?.pct_inundada) || 0));
+  const maxPop = Math.max(0, ...feats.map((f) => toNum(f.properties?.poblacion_expuesta) || 0));
+
+  if (maxPct >= 15) state.pctBreaks = [1, 5, 15];
+  else if (maxPct >= 5) state.pctBreaks = [0.5, 2, 5];
+  else state.pctBreaks = [0.1, 0.5, 1.5];
+
+  if (maxPop >= 3000) state.popBreaks = [1, 100, 500, 2000];
+  else if (maxPop >= 1000) state.popBreaks = [1, 50, 250, 750];
+  else state.popBreaks = [1, 20, 100, 500];
+}
+
 function getMetricColor(metric, val) {
   const n = toNum(val) || 0;
   if (metric === "poblacion_expuesta") {
-    if (n >= 500) return "#9a3412";
-    if (n >= 100) return "#c2410c";
-    if (n >= 20) return "#ea580c";
-    if (n >= 1) return "#fdba74";
+    const [b1, b2, b3, b4] = state.popBreaks;
+    if (n >= b4) return "#9a3412";
+    if (n >= b3) return "#c2410c";
+    if (n >= b2) return "#ea580c";
+    if (n >= b1) return "#fdba74";
     return "#f1f5f9";
   }
-  if (n >= 1.5) return "#0c4a6e";
-  if (n >= 0.5) return "#0369a1";
-  if (n >= 0.1) return "#38bdf8";
+  const [p1, p2, p3] = state.pctBreaks;
+  if (n >= p3) return "#0c4a6e";
+  if (n >= p2) return "#0369a1";
+  if (n >= p1) return "#38bdf8";
   if (n > 0) return "#bae6fd";
   return "#f1f5f9";
 }
@@ -386,40 +564,48 @@ function parishStyle(feature) {
     weight: 1,
     opacity: 0.9,
     color: getCurrentTheme() === "dark" ? "#64748b" : "#475569",
-    fillOpacity: 0.58,
+    fillOpacity: 0.55,
   };
 }
 
 function renderMapLegend() {
   const el = document.getElementById("map-legend");
   if (!el) return;
+  const prov = currentProvince();
+  const [b1, b2, b3, b4] = state.popBreaks;
+  const [p1, p2, p3] = state.pctBreaks;
   const rows = state.metric === "poblacion_expuesta"
     ? [
       ["#f1f5f9", "0 hab."],
-      ["#fdba74", "1–19 hab."],
-      ["#ea580c", "20–99 hab."],
-      ["#c2410c", "100–499 hab."],
-      ["#9a3412", "≥ 500 hab."],
+      ["#fdba74", `${fmtInt(b1)}–${fmtInt(b2 - 1)} hab.`],
+      ["#ea580c", `${fmtInt(b2)}–${fmtInt(b3 - 1)} hab.`],
+      ["#c2410c", `${fmtInt(b3)}–${fmtInt(b4 - 1)} hab.`],
+      ["#9a3412", `≥ ${fmtInt(b4)} hab.`],
     ]
     : [
       ["#f1f5f9", "0 %"],
-      ["#bae6fd", "> 0–0,1 %"],
-      ["#38bdf8", "0,1–0,5 %"],
-      ["#0369a1", "0,5–1,5 %"],
-      ["#0c4a6e", "≥ 1,5 %"],
+      ["#bae6fd", `> 0–${fmtNum(p1, p1 < 1 ? 1 : 0)} %`],
+      ["#38bdf8", `${fmtNum(p1, p1 < 1 ? 1 : 0)}–${fmtNum(p2, p2 < 1 ? 1 : 0)} %`],
+      ["#0369a1", `${fmtNum(p2, p2 < 1 ? 1 : 0)}–${fmtNum(p3, p3 < 1 ? 1 : 0)} %`],
+      ["#0c4a6e", `≥ ${fmtNum(p3, p3 < 1 ? 1 : 0)} %`],
     ];
   const title = state.metric === "poblacion_expuesta"
     ? "Población expuesta (parroquia)"
     : "% área inundada (parroquia)";
+  const emsrRow = prov.emsr && state.emsrLayer
+    ? `<div class="legend-row"><span class="legend-box" style="background:#dc2626; border-color:#7f1d1d;"></span><span>${escapeHtml(prov.emsr.label)}</span></div>`
+    : "";
+  const persRow = state.persLayer
+    ? '<div class="legend-row"><span class="legend-box" style="background:#84cc16; border-color:#3f6212;"></span><span>Agua persistente (excl.)</span></div>'
+    : "";
   el.innerHTML = `
     <div class="map-legend-title">${escapeHtml(title)}</div>
     ${rows.map(([c, label]) => `<div class="legend-row"><span class="legend-box" style="background:${c}"></span><span>${escapeHtml(label)}</span></div>`).join("")}
     <div class="legend-row" style="margin-top:0.35rem; padding-top:0.3rem; border-top:1px solid rgba(148,163,184,0.45);">
       <span class="legend-box" style="background:#0284c7; border-color:#082f49;"></span><span>GFM (radar Sentinel-1)</span>
     </div>
-    <div class="legend-row">
-      <span class="legend-box" style="background:#dc2626; border-color:#7f1d1d;"></span><span>EMSR939 (San Vicente)</span>
-    </div>
+    ${persRow}
+    ${emsrRow}
   `;
 }
 
@@ -438,14 +624,15 @@ function updateBasemap() {
 }
 
 function buildPopupHtml(props) {
+  const prov = currentProvince();
   const canton = props.canton || "";
   const parr = props.parroquia || "";
   const isLow = Boolean(props.cobertura_baja);
   const sensText = Number.isFinite(toNum(props.pct_area_sensible))
     ? fmtPct(props.pct_area_sensible)
     : "—";
-  const hasEmsrNote = state.emsrCantons.has(canton) && parr.toLowerCase() === "san vicente"
-    ? '<p style="color:#b91c1c; font-weight:600;">Incluye capa complementaria EMSR939 (8-dic-2026).</p>'
+  const hasEmsrNote = prov.emsr && canton === prov.emsr.canton && parr.toLowerCase().includes(prov.emsr.parish)
+    ? `<p style="color:#b91c1c; font-weight:600;">${escapeHtml(prov.emsr.note)}</p>`
     : "";
   const cardBtn = !state.synthetic
     ? `<div class="popup-actions"><button type="button" class="popup-btn" data-open-canton="${escapeHtml(canton)}">Ver ficha de ${escapeHtml(canton)}</button></div>`
@@ -468,7 +655,8 @@ function buildPopupHtml(props) {
 function populateCantonSelect(cantons) {
   const select = document.getElementById("map-canton-select");
   if (!select) return;
-  select.innerHTML = '<option value="">Todo Manabí</option>';
+  const provName = (state.meta && state.meta.provincia) || currentProvince().label;
+  select.innerHTML = `<option value="">Todo ${escapeHtml(provName)}</option>`;
   [...cantons].sort((a, b) => a.localeCompare(b, "es")).forEach((name) => {
     const opt = document.createElement("option");
     opt.value = name;
@@ -492,14 +680,15 @@ function focusCantonOnMap(cantonName) {
 }
 
 function focusEmsrOnMap() {
-  if (!state.map) return;
+  const prov = currentProvince();
+  if (!state.map || !prov.emsr) return;
   if (state.emsrLayer && state.emsrLayer.getBounds().isValid()) {
     state.map.fitBounds(state.emsrLayer.getBounds(), { padding: [48, 48], maxZoom: 14 });
     const select = document.getElementById("map-canton-select");
-    if (select) select.value = "San Vicente";
+    if (select) select.value = prov.emsr.canton;
     return;
   }
-  focusCantonOnMap("San Vicente");
+  focusCantonOnMap(prov.emsr.canton);
 }
 
 function showMapFallback(message) {
@@ -514,7 +703,22 @@ function showMapFallback(message) {
   }
 }
 
-async function initMap() {
+function clearMapLayers() {
+  if (!state.map) return;
+  ["parrLayer", "gfmLayer", "persLayer", "emsrLayer"].forEach((key) => {
+    if (state[key]) {
+      state.map.removeLayer(state[key]);
+      state[key] = null;
+    }
+  });
+  state.cantonBounds = new Map();
+  state.fullBounds = null;
+}
+
+async function initMap(seq) {
+  const mapEl = document.getElementById("map");
+  const fb = document.getElementById("map-fallback");
+  const leg = document.getElementById("map-legend");
   if (state.mode !== "impact") {
     showMapFallback("El mapa de inundación se muestra únicamente cuando hay una corrida real validada (no sintética).");
     return;
@@ -524,30 +728,44 @@ async function initMap() {
     return;
   }
 
+  const prov = currentProvince();
   try {
-    const [parrData, gfmData, emsrData] = await Promise.all([
-      fetchJsonIfExists("./data/manabi_parroquias_web.geojson"),
-      fetchJsonIfExists("./data/manabi_inundacion_gfm_web.geojson"),
-      fetchJsonIfExists("./data/manabi_inundacion_emsr_web.geojson"),
+    const [parrData, gfmData, persData, emsrData] = await Promise.all([
+      fetchJsonIfExists(`${prov.dataDir}/${prov.parrGeo}`).catch(() => null),
+      fetchJsonIfExists(`${prov.dataDir}/${prov.gfmGeo}`).catch(() => null),
+      prov.persGeo ? fetchJsonIfExists(`${prov.dataDir}/${prov.persGeo}`).catch(() => null) : Promise.resolve(null),
+      prov.emsrGeo ? fetchJsonIfExists(`${prov.dataDir}/${prov.emsrGeo}`).catch(() => null) : Promise.resolve(null),
     ]);
+    if (seq !== state.loadSeq) return;
 
     if (!parrData) {
-      showMapFallback("Aún no se han exportado las capas GeoJSON del mapa (docs/data/manabi_parroquias_web.geojson).");
+      showMapFallback(`Aún no se han exportado las capas GeoJSON del mapa (${prov.dataDir}/${prov.parrGeo}).`);
       return;
     }
 
-    state.parrGeoJson = parrData;
-    state.gfmGeoJson = gfmData;
-    state.emsrGeoJson = emsrData;
-    state.emsrCantons = new Set(["San Vicente"]);
+    if (mapEl) mapEl.classList.remove("hidden");
+    if (leg) leg.classList.remove("hidden");
+    if (fb) fb.classList.add("hidden");
 
-    state.map = L.map("map", {
-      zoomControl: true,
-      scrollWheelZoom: false,
-    }).setView([-0.85, -80.15], 8);
+    if (!state.map) {
+      state.map = L.map("map", {
+        zoomControl: true,
+        scrollWheelZoom: false,
+      }).setView(prov.center, prov.zoom);
+      updateBasemap();
+      state.map.on("popupopen", (ev) => {
+        const btn = ev.popup.getElement().querySelector("[data-open-canton]");
+        if (btn) {
+          btn.addEventListener("click", () => {
+            openCantonModal(btn.getAttribute("data-open-canton"));
+          });
+        }
+      });
+    } else {
+      clearMapLayers();
+    }
 
-    updateBasemap();
-    renderMapLegend();
+    computeScaleBreaks(parrData);
 
     const cantonNames = new Set();
     state.parrLayer = L.geoJSON(parrData, {
@@ -574,25 +792,58 @@ async function initMap() {
           },
         });
       },
-    }).addTo(state.map);
+    });
+    if (document.getElementById("toggle-parr")?.checked !== false) {
+      state.parrLayer.addTo(state.map);
+    }
 
     populateCantonSelect(cantonNames);
     state.fullBounds = state.parrLayer.getBounds();
-    state.map.fitBounds(state.fullBounds, { padding: [16, 16] });
+    if (state.fullBounds.isValid()) {
+      state.map.fitBounds(state.fullBounds, { padding: [16, 16] });
+    }
 
-    if (gfmData) {
+    const persWrap = document.getElementById("toggle-pers-wrap");
+    if (persData && persData.features && persData.features.length > 0) {
+      if (persWrap) persWrap.classList.remove("hidden");
+      state.persLayer = L.geoJSON(persData, {
+        style: {
+          fillColor: "#84cc16",
+          color: "#3f6212",
+          weight: 0.65,
+          fillOpacity: 0.5,
+        },
+        onEachFeature: (feature, layer) => {
+          layer.bindPopup(
+            '<div class="map-popup"><h4>Agua persistente (excluida)</h4>' +
+            "<p>Zona con agua en ≥50 % de las pasadas sensibles de GFM (posible arrozal con riego o humedal).</p>" +
+            "<p>Excluida del cálculo de impacto según <strong>D-013</strong>.</p></div>"
+          );
+        },
+      });
+      if (document.getElementById("toggle-pers")?.checked !== false) {
+        state.persLayer.addTo(state.map);
+      }
+    } else if (persWrap) {
+      persWrap.classList.add("hidden");
+    }
+
+    if (gfmData && gfmData.features && gfmData.features.length > 0) {
       state.gfmLayer = L.geoJSON(gfmData, {
         interactive: false,
         style: {
           fillColor: "#0284c7",
           color: "#082f49",
-          weight: 0.8,
-          fillOpacity: 0.75,
+          weight: 0.7,
+          fillOpacity: 0.74,
         },
-      }).addTo(state.map);
+      });
+      if (document.getElementById("toggle-gfm")?.checked !== false) {
+        state.gfmLayer.addTo(state.map);
+      }
     }
 
-    if (emsrData) {
+    if (emsrData && emsrData.features && emsrData.features.length > 0 && prov.emsr) {
       state.emsrLayer = L.geoJSON(emsrData, {
         style: {
           fillColor: "#dc2626",
@@ -603,25 +854,22 @@ async function initMap() {
         onEachFeature: (feature, layer) => {
           const p = feature.properties || {};
           layer.bindPopup(
-            `<div class="map-popup"><h4>${escapeHtml(p.evento || "EMSR")} (complementario)</h4>` +
+            `<div class="map-popup"><h4>${escapeHtml(p.evento || prov.emsr.code)} (complementario)</h4>` +
             `<p><strong>Fuente:</strong> ${escapeHtml(p.fuente || "Copernicus EMS Rapid Mapping")}</p>` +
-            `<p><strong>Imagen:</strong> ${escapeHtml(p.fecha_imagen || "2026-12-08")}</p>` +
-            `<p>Solo polígonos de inundación (sin deslizamientos).</p></div>`
+            `<p><strong>Imagen:</strong> ${escapeHtml(p.fecha_imagen || prov.emsr.dateFallback)}</p>` +
+            "<p>Solo polígonos de inundación (sin deslizamientos).</p></div>"
           );
         },
-      }).addTo(state.map);
+      });
+      if (document.getElementById("toggle-emsr")?.checked !== false) {
+        state.emsrLayer.addTo(state.map);
+      }
     }
 
-    // Permitir abrir ficha desde el botón dentro de los popups de Leaflet
-    state.map.on("popupopen", (ev) => {
-      const btn = ev.popup.getElement().querySelector("[data-open-canton]");
-      if (btn) {
-        btn.addEventListener("click", () => {
-          openCantonModal(btn.getAttribute("data-open-canton"));
-        });
-      }
-    });
+    renderMapLegend();
+    state.map.invalidateSize();
   } catch (err) {
+    if (seq !== state.loadSeq) return;
     showMapFallback(`No fue posible inicializar el mapa interactivo (${err.message}).`);
   }
 }
@@ -713,10 +961,11 @@ function updateColumnHeaders() {
 function renderTable() {
   const tbody = document.getElementById("cantons-tbody");
   if (!tbody) return;
+  const prov = currentProvince();
   updateColumnHeaders();
 
   if (state.mode === "empty") {
-    tbody.innerHTML = '<tr><td colspan="11" class="empty-cell">Todavía no se han publicado resultados validados (<code>docs/data/resumen_cantones.csv</code> y <code>docs/data/manabi_impacto_meta.json</code>).</td></tr>';
+    tbody.innerHTML = `<tr><td colspan="11" class="empty-cell">Todavía no se han publicado resultados validados para ${escapeHtml(prov.label)} (<code>${escapeHtml(prov.dataDir)}/resumen_cantones.csv</code>).</td></tr>`;
     return;
   }
 
@@ -741,16 +990,16 @@ function renderTable() {
     const canton = String(r.canton || "");
     const slug = slugify(canton);
     const badge = isLow ? '<span class="badge-low" title="Cobertura radar sensible <50 % → cifras probablemente subestimadas">(!)</span>' : "";
-    const emsrBadge = canton === "San Vicente" && state.mode === "impact"
-      ? '<span class="badge-emsr" title="Incluye capa complementaria oficial EMSR939 (8-dic-2026)">EMSR939</span>'
+    const emsrBadge = prov.emsr && canton === prov.emsr.canton && state.mode === "impact"
+      ? `<span class="badge-emsr" title="${escapeHtml(prov.emsr.note)}">${escapeHtml(prov.emsr.code)}</span>`
       : "";
 
     const actions = state.mode === "impact" && !state.synthetic
       ? `<div class="row-actions">
            <button type="button" class="btn btn-sm btn-primary" data-ver="${escapeHtml(canton)}">Ver</button>
            <button type="button" class="btn btn-sm" data-zoom="${escapeHtml(canton)}">Mapa</button>
-           <a class="btn btn-sm" href="./fichas/ficha_${slug}.png" download>PNG</a>
-           <a class="btn btn-sm" href="./fichas/ficha_${slug}.pdf" download>PDF</a>
+           <a class="btn btn-sm" href="${prov.cardsDir}/ficha_${slug}.png" download>PNG</a>
+           <a class="btn btn-sm" href="${prov.cardsDir}/ficha_${slug}.pdf" download>PDF</a>
          </div>`
       : "—";
 
@@ -892,16 +1141,17 @@ function renderWhatsAppGallery() {
 
 function openCantonModal(cantonName) {
   if (state.synthetic || state.mode !== "impact") return;
+  const prov = currentProvince();
   const rows = [...state.rows].sort((a, b) => (toNum(b.poblacion_expuesta) || 0) - (toNum(a.poblacion_expuesta) || 0));
   const items = rows.map((r) => {
     const slug = slugify(r.canton);
-    const emsrNote = r.canton === "San Vicente" ? " · Incluye EMSR939" : "";
+    const emsrNote = prov.emsr && r.canton === prov.emsr.canton ? ` · Incluye ${prov.emsr.code}` : "";
     return {
-      title: `Cantón ${r.canton} — Ficha de impacto`,
+      title: `Cantón ${r.canton} (${prov.label}) — Ficha de impacto`,
       subtitle: `${fmtNum(r.area_inundada_km2, 2)} km² inundados · ${fmtInt(r.poblacion_expuesta)} hab. expuestos · ${fmtInt(r.escuelas_expuestas)} esc. / ${fmtInt(r.salud_expuestos)} salud${emsrNote}`,
-      img: `./fichas/ficha_${slug}.png`,
-      png: `./fichas/ficha_${slug}.png`,
-      pdf: `./fichas/ficha_${slug}.pdf`,
+      img: `${prov.cardsDir}/ficha_${slug}.png`,
+      png: `${prov.cardsDir}/ficha_${slug}.png`,
+      pdf: `${prov.cardsDir}/ficha_${slug}.pdf`,
     };
   });
   const idx = Math.max(0, rows.findIndex((r) => r.canton === cantonName));
@@ -963,6 +1213,10 @@ function stepModal(delta) {
 /* ---------------- Controles y carga de datos ---------------- */
 
 function bindControls() {
+  document.querySelectorAll(".province-tab").forEach((btn) => {
+    btn.addEventListener("click", () => selectProvince(btn.getAttribute("data-prov")));
+  });
+
   document.getElementById("canton-search")?.addEventListener("input", (ev) => {
     state.query = ev.target.value || "";
     renderTable();
@@ -1005,6 +1259,11 @@ function bindControls() {
     if (!state.map || !state.gfmLayer) return;
     if (ev.target.checked) state.gfmLayer.addTo(state.map);
     else state.map.removeLayer(state.gfmLayer);
+  });
+  document.getElementById("toggle-pers")?.addEventListener("change", (ev) => {
+    if (!state.map || !state.persLayer) return;
+    if (ev.target.checked) state.persLayer.addTo(state.map);
+    else state.map.removeLayer(state.persLayer);
   });
   document.getElementById("toggle-emsr")?.addEventListener("change", (ev) => {
     if (!state.map || !state.emsrLayer) return;
@@ -1055,7 +1314,13 @@ async function fetchTextIfExists(url) {
 }
 
 async function loadBaselineFromDocs() {
-  const baseCsv = await fetchTextIfExists("./data/manabi_exposicion_base.csv").catch(() => null);
+  const prov = currentProvince();
+  if (!prov.baseCsv) {
+    state.mode = "empty";
+    renderTable();
+    return false;
+  }
+  const baseCsv = await fetchTextIfExists(`${prov.dataDir}/${prov.baseCsv}`).catch(() => null);
   if (!baseCsv) {
     state.mode = "empty";
     renderTable();
@@ -1071,13 +1336,17 @@ async function loadBaselineFromDocs() {
 }
 
 async function loadData() {
-  const allowSynthetic = new URLSearchParams(window.location.search).get("prueba") === "1";
+  const params = new URLSearchParams(window.location.search);
+  const allowSynthetic = params.get("prueba") === "1";
+  const prov = currentProvince();
+  const seq = ++state.loadSeq;
 
   try {
     const [meta, impactCsv] = await Promise.all([
-      fetchJsonIfExists("./data/manabi_impacto_meta.json").catch(() => null),
-      fetchTextIfExists("./data/resumen_cantones.csv").catch(() => null),
+      fetchJsonIfExists(`${prov.dataDir}/${prov.metaFile}`).catch(() => null),
+      fetchTextIfExists(`${prov.dataDir}/resumen_cantones.csv`).catch(() => null),
     ]);
+    if (seq !== state.loadSeq) return;
 
     if (meta && impactCsv) {
       if (meta.sintetico && !allowSynthetic) {
@@ -1085,22 +1354,22 @@ async function loadData() {
         showBanner(
           "info",
           loadedBase
-            ? "Los datos de impacto actuales son sintéticos y no se muestran. Mostrando únicamente la exposición base real de Manabí (usa ?prueba=1 para vista previa de prueba)."
-            : "Los datos de impacto actuales son sintéticos y no son publicables (usa ?prueba=1 para vista previa de prueba)."
+            ? `Los datos de impacto actuales de ${prov.label} son sintéticos y no se muestran. Mostrando únicamente la exposición base real.`
+            : `Los datos de impacto actuales de ${prov.label} son sintéticos y no son publicables.`
         );
-        await initMap();
+        await initMap(seq);
         return;
       }
 
-      renderMetadata(meta);
       state.mode = "impact";
       state.rows = parseCsv(impactCsv);
       state.hasSensitiveCol = state.rows.length > 0 && "pct_area_sensible" in state.rows[0];
       state.sortKey = "poblacion_expuesta";
       state.sortDir = "desc";
+      renderMetadata(meta);
       renderKpis();
       renderTable();
-      await initMap();
+      await initMap(seq);
       return;
     }
 
@@ -1108,18 +1377,25 @@ async function loadData() {
     showBanner(
       "info",
       loadedBase
-        ? "En preparación: mostrando la exposición base real de Manabí mientras se publica una corrida validada de Copernicus GFM."
-        : "En preparación: pendiente de publicar la corrida validada de Copernicus GFM."
+        ? `En preparación: mostrando la exposición base real de ${prov.label} mientras se publica una corrida validada de Copernicus GFM.`
+        : `En preparación: pendiente de publicar la corrida validada de ${prov.label}.`
     );
-    await initMap();
+    await initMap(seq);
   } catch (err) {
+    if (seq !== state.loadSeq) return;
     state.mode = "empty";
-    showBanner("info", `No fue posible cargar los datos locales (${err.message}).`);
+    showBanner("info", `No fue posible cargar los datos locales de ${prov.label} (${err.message}).`);
     renderTable();
   }
 }
 
+const initialProvParam = new URLSearchParams(window.location.search).get("prov");
+if (initialProvParam && PROVINCES[initialProvParam]) {
+  state.provinceKey = initialProvParam;
+}
+
 initTheme();
+updateProvinceButtons();
 bindControls();
 renderWhatsAppGallery();
 loadValidationTable();

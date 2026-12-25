@@ -27,5 +27,7 @@
   "etiqueta_alcance": "Mínimo detectado por radar en llanuras (+ EMSR complementario)",
   "criterio_cobertura": "cobertura_baja = pct_area_sensible < 50 % (D-011)",
   "pct_area_sensible_provincia": 38.9,
-  "nota_cobertura": "GFM solo puede detectar inundación en el 38,9 % del área de Guayas (fuera de su máscara de exclusión: relieve alto sobre el drenaje, vegetación densa, zonas urbanas, sombra de radar); por eso las parroquias con menos del 50 % de área sensible se marcan con cobertura baja. pct_area_observada (al menos una pasada válida) se conserva. Los polígonos de inundación EMSR se suman como capa complementaria (capa inundacion_emsr). Detalle por parroquia en guayas_gfm_cobertura.csv."
+  "nota_cobertura": "GFM solo puede detectar inundación en el 38,9 % del área de Guayas (fuera de su máscara de exclusión: relieve alto sobre el drenaje, vegetación densa, zonas urbanas, sombra de radar); por eso las parroquias con menos del 50 % de área sensible se marcan con cobertura baja. pct_area_observada (al menos una pasada válida) se conserva. Los polígonos de inundación EMSR se suman como capa complementaria (capa inundacion_emsr). Detalle por parroquia en guayas_gfm_cobertura.csv.",
+  "criterio_persistentes": "Excluidas del impacto las zonas con agua en ≥50 % de las pasadas sensibles (clase persistente de D-004; posibles arrozales o humedales, D-013)",
+  "zonas_persistentes_excluidas_km2": 147.91
 }

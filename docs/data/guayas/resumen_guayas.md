@@ -7,6 +7,7 @@
 - **Fuentes:** Inundación: Copernicus GFM (ensemble_flood_extent, EODC STAC) + Copernicus EMS Rapid Mapping EMSR936 (Milagro, inundación, imagen 2026-11-17); EMSR936 (Milagro (monitoreo), inundación, imagen 2026-11-18) (317 escenas) · Población: WorldPop Global2 R2025A 2026, 100 m constrained · Infraestructura OSM: OpenStreetMap vía HDX HOTOSM Ecuador · Cultivos: ESA WorldCover 2021 v200 (clase 40)
 - **Metodología:** Extensión máxima acumulada de inundación (Copernicus GFM; excluye el agua permanente según la máscara de referencia de GFM) cruzada con población por fracción de píxel (WorldPop), infraestructura OSM por intersección sin buffer y cultivos (ESA WorldCover clase 40).
 - **Alcance:** Mínimo detectado por radar en llanuras (+ EMSR complementario)
+- **Zonas persistentes (arrozales/humedales):** Excluidas del impacto las zonas con agua en ≥50 % de las pasadas sensibles (clase persistente de D-004; posibles arrozales o humedales, D-013) (147,91 km² excluidos)
 - **Cobertura:** GFM solo puede detectar inundación en el 38,9 % del área de Guayas (fuera de su máscara de exclusión: relieve alto sobre el drenaje, vegetación densa, zonas urbanas, sombra de radar); por eso las parroquias con menos del 50 % de área sensible se marcan con cobertura baja. pct_area_observada (al menos una pasada válida) se conserva. Los polígonos de inundación EMSR se suman como capa complementaria (capa inundacion_emsr). Detalle por parroquia en guayas_gfm_cobertura.csv.
 
 ## Totales provinciales
