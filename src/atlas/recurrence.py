@@ -219,6 +219,7 @@ def write_package(table: pd.DataFrame, polygons: gpd.GeoDataFrame, meta: dict, o
         "clases": {"ocasional": "1 día", "recurrente": "2 días o más, < 50 % de las pasadas sensibles",
                    "persistente": "≥ 50 % de las pasadas sensibles"},
         "aviso": config.DISCLAIMER,
+        "sintetico": False,
         "limitaciones": LIMITACIONES_RECURRENCIA,
         **meta,
     }

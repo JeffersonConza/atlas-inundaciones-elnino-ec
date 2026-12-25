@@ -156,3 +156,22 @@ def test_render_outputs_without_validation_file(tmp_path):
     out = pipeline.render_outputs(processed, tmp_path / "docs", cards=False)
     assert "validacion" not in out
     assert not (tmp_path / "docs" / "data" / pipeline.VALIDATION_FILE).exists()
+
+
+def test_run_recurrence_reuses_cached_stack(monkeypatch, tmp_path):
+    # No debe reconstruir el acumulado aunque su última pasada sea anterior al corte
+    from datetime import date
+    from types import SimpleNamespace
+    cached = SimpleNamespace(fechas=[date(2026, 12, 23)])
+    monkeypatch.setattr(pipeline, "load_parroquias", lambda: "parr")
+    monkeypatch.setattr(pipeline.gfm, "stack_path", lambda name="manabi": tmp_path / "stack.tif")
+    (tmp_path / "stack.tif").write_bytes(b"x")
+    monkeypatch.setattr(pipeline.gfm.GfmStack, "load", classmethod(lambda cls, p: cached))
+    monkeypatch.setattr(pipeline, "build_or_load_stack", lambda *a, **k: pytest.fail("reconstruyó el acumulado"))
+    monkeypatch.setattr(pipeline.exposure, "download_worldpop", lambda parr: "pop.tif")
+    seen = {}
+    monkeypatch.setattr(pipeline.recurrence, "compute_recurrence",
+                        lambda stack, parr, population_raster: (seen.update(stack=stack), ("t", "p"))[1])
+    monkeypatch.setattr(pipeline.recurrence, "write_package", lambda *a, **k: {})
+    pipeline.run_recurrence(date(2026, 12, 28), out_dir=tmp_path)
+    assert seen["stack"] is cached
