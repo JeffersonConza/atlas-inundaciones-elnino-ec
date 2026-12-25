@@ -5,6 +5,9 @@
 # Uso:
 #   bash scripts/publicar_web.sh [--dry-run] [RUTA_DESTINO]
 #
+# Variable de entorno opcional (AGENTS.md §3.2):
+#   ATLAS_WEB_DIR  Ruta del repositorio destino (por defecto: ../atlas-inundaciones-ec.github.io)
+#
 # Compatible con Git Bash (MINGW64) y WSL.
 
 set -euo pipefail
@@ -29,21 +32,100 @@ for arg in "$@"; do
   esac
 done
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-SRC="$REPO_ROOT/docs"
+normalize_abs_path() {
+  local raw="$1"
+  if command -v realpath >/dev/null 2>&1; then
+    local resolved
+    if resolved="$(realpath -m -- "$raw" 2>/dev/null)"; then
+      if [[ "$resolved" != "/" ]]; then
+        resolved="${resolved%/}"
+      fi
+      printf '%s\n' "$resolved"
+      return 0
+    fi
+  fi
+  # Respaldo puro en bash (p. ej. Git Bash sin GNU realpath -m)
+  local abs="$raw"
+  if [[ "$abs" != /* ]]; then
+    abs="$PWD/$abs"
+  fi
+  local -a parts=() out=()
+  local IFS="/"
+  read -r -a parts <<< "$abs"
+  local p
+  for p in "${parts[@]}"; do
+    case "$p" in
+      ""|".") continue ;;
+      "..")
+        if (( ${#out[@]} > 0 )); then
+          unset 'out[${#out[@]}-1]'
+        fi
+        ;;
+      *) out+=("$p") ;;
+    esac
+  done
+  if (( ${#out[@]} == 0 )); then
+    printf '/\n'
+  else
+    local joined=""
+    for p in "${out[@]}"; do
+      joined+="/$p"
+    done
+    printf '%s\n' "$joined"
+  fi
+}
 
-if [[ -z "$DEST" ]]; then
-  case "$(uname -s)" in
-    MINGW*|MSYS*|CYGWIN*)
-      DEST="/c/Users/jconza/Documents/atlas-inundaciones-ec.github.io"
-      ;;
-    *)
-      DEST="/mnt/c/Users/jconza/Documents/atlas-inundaciones-ec.github.io"
-      ;;
-  esac
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+REPO_ROOT="$(normalize_abs_path "$SCRIPT_DIR/..")"
+SRC="$REPO_ROOT/docs"
+HOME_ABS=""
+if [[ -n "${HOME:-}" ]]; then
+  HOME_ABS="$(normalize_abs_path "$HOME")"
 fi
 
+if [[ -z "$DEST" ]]; then
+  DEST="${ATLAS_WEB_DIR:-$REPO_ROOT/../atlas-inundaciones-ec.github.io}"
+fi
+DEST="$(normalize_abs_path "$DEST")"
+
+# --- Guardias de seguridad del destino (antes de tocar o borrar nada) ---
+if [[ "$DEST" == "/" ]]; then
+  echo "ERROR: El destino no puede ser '/'." >&2
+  exit 1
+fi
+if [[ -n "$HOME_ABS" && "$DEST" == "$HOME_ABS" ]]; then
+  echo "ERROR: El destino no puede ser HOME ($HOME_ABS)." >&2
+  exit 1
+fi
+if [[ "$DEST" == "$REPO_ROOT" ]]; then
+  echo "ERROR: El destino no puede ser la raíz del repositorio ($REPO_ROOT)." >&2
+  exit 1
+fi
+if [[ "$DEST" == "$REPO_ROOT"/* ]]; then
+  echo "ERROR: El destino ($DEST) no puede estar dentro del repositorio ($REPO_ROOT)." >&2
+  exit 1
+fi
+if [[ "$REPO_ROOT" == "$DEST"/* ]]; then
+  echo "ERROR: El destino ($DEST) no puede ser un directorio ancestro del repositorio ($REPO_ROOT)." >&2
+  exit 1
+fi
+if [[ -e "$DEST" && ! -d "$DEST" ]]; then
+  echo "ERROR: El destino ($DEST) existe pero no es un directorio." >&2
+  exit 1
+fi
+if [[ -d "$DEST" ]] && [[ -n "$(ls -A -- "$DEST" 2>/dev/null)" ]]; then
+  DEST_NAME="$(basename -- "$DEST")"
+  if [[ ! -e "$DEST/.git" ]]; then
+    echo "ERROR: El destino ($DEST) no está vacío y no contiene .git. Abortando sin borrar nada." >&2
+    exit 1
+  fi
+  if [[ "$DEST_NAME" != *.github.io ]]; then
+    echo "ERROR: El destino ($DEST) no está vacío y su nombre ('$DEST_NAME') no termina en '.github.io'. Abortando sin borrar nada." >&2
+    exit 1
+  fi
+fi
+
+# --- Guardias del origen ---
 if [[ ! -d "$SRC" || ! -f "$SRC/index.html" ]]; then
   echo "ERROR: No se encontró $SRC/index.html" >&2
   exit 1
