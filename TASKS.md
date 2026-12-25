@@ -60,10 +60,11 @@ Agentes: `agy` (`agy --conversation=4c448831-a312-4a2b-a6f7-bbf73d815b0e`) · `c
 ## MVP 2 y ampliación (elegido por el usuario el 2026-12-25)
 | ID | Tarea | Responsable | Revisor | Rama | Estado |
 |---|---|---|---|---|---|
-| T-70 | `atlas/recurrence.py`: recurrencia por píxel y por parroquia (`D-004`), Manabí | claude | agy | feat/claude-recurrencia | [~] |
+| T-70 | `atlas/recurrence.py`: recurrencia por píxel y por parroquia (`D-004`), Manabí | claude | agy | feat/claude-recurrencia | [x] merge `2c365a2` |
 | T-71 | Recurrencia en fichas y portal web | agy | claude | feat/agy-recurrencia | [ ] tras T-70 |
-| T-80 | Ampliar el atlas a Guayas y Los Ríos (pipeline por provincia) | claude + agy | cruzada | feat/claude-provincias | [ ] tras T-70 |
-| T-90 | `scripts/publicar_web.sh`: guardias contra destinos peligrosos y sin rutas fijas | agy | claude | feat/agy-publicar | [~] |
+| T-80 | Ampliar el atlas a Guayas y Los Ríos (pipeline por provincia, `D-013`) | claude | agy | feat/claude-provincias | [~] |
+| T-81 | Cachés de exposición por provincia en `exposure.py` (hoy los recortes tienen nombre fijo y Guayas reutilizaría los de Manabí) | agy | claude | feat/agy-exposicion-prov | [ ] |
+| T-90 | `scripts/publicar_web.sh`: guardias contra destinos peligrosos y sin rutas fijas | agy | claude | feat/agy-publicar | [x] merge `c3a83d7` |
 
 ## Handoff log
 
@@ -158,3 +159,4 @@ Agentes: `agy` (`agy --conversation=4c448831-a312-4a2b-a6f7-bbf73d815b0e`) · `c
 - **Verificación en `main`:** **`82 passed, 1 warning`** (`pytest`), `node --check docs/app.js` OK, `bash -n scripts/publicar_web.sh` y `--dry-run` OK (65 archivos).
 - **Limpieza:** retirado `.worktrees/agy-polish` y rama `feat/agy-polish`. `.worktrees/claude-pipeline-web` queda intacto para que `claude` lo retire.
 - **Siguiente:** el usuario aprobó avanzar en el frente técnico (**Ruta B: MVP 2 — Recurrencia `D-004`**, seguido de **Ruta A: Guayas y Los Ríos**), manteniendo `atlas-inundaciones-ec.github.io` vacío/sin publicar hasta completar `T-03` y la revisión previa con la SNGR (`D-001`).
+- **2026-12-25 — claude.** Revisión de `main` (`5ad58eb..48196ae`): portal web OK; `scripts/publicar_web.sh` borraba el repo con destinos equivocados → T-90 (agy) con guardias y pruebas, merge `c3a83d7`. T-70 recurrencia (`D-004` cerrada), revisada por agy (corregida una segunda reconstrucción del acumulado), merge `2c365a2`. 95 pruebas. En curso: T-80 Guayas y Los Ríos (`feat/claude-provincias`). Nota: las cachés de `exposure.py` no dependen de la provincia (T-81).
