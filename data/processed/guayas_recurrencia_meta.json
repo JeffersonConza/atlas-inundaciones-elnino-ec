@@ -1,6 +1,6 @@
 {
  "version_esquema": "1.0",
- "generado_el": "2026-12-25T08:12:04+00:00",
+ "generado_el": "2026-12-25T09:04:21+00:00",
  "crs": "EPSG:4326",
  "definicion": "recurrencia = días con inundación / días sensibles (GFM fuera de la máscara de exclusión), D-004",
  "umbrales": {

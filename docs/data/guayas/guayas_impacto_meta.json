@@ -20,7 +20,7 @@
     "Se excluyen del impacto las zonas con agua en el 50 % o más de las pasadas (posibles arrozales con riego o humedales, capa zonas_persistentes); en zonas arroceras parte del área restante aún puede ser riego y no inundación."
   ],
   "version_esquema": "1.0",
-  "generado_el": "2026-12-25T08:06:16+00:00",
+  "generado_el": "2026-12-25T09:01:10+00:00",
   "crs": "EPSG:4326",
   "sintetico": false,
   "metodologia": "Extensión máxima acumulada de inundación (Copernicus GFM; excluye el agua permanente según la máscara de referencia de GFM) cruzada con población por fracción de píxel (WorldPop), infraestructura OSM por intersección sin buffer y cultivos (ESA WorldCover clase 40).",

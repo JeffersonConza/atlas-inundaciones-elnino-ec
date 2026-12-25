@@ -3,11 +3,11 @@
 > **Estimación satelital independiente, no es cifra oficial.** Las cifras oficiales de emergencia corresponden a la Secretaría Nacional de Gestión de Riesgos (SNGR).
 
 - **Periodo analizado:** 2026-08-29 → 2026-12-23
-- **Generado el:** 2026-12-25T08:19:16+00:00
+- **Generado el:** 2026-12-25T09:06:42+00:00
 - **Fuentes:** Inundación: Copernicus GFM (ensemble_flood_extent, EODC STAC) (240 escenas) · Población: WorldPop Global2 R2025A 2026, 100 m constrained · Infraestructura OSM: OpenStreetMap vía HDX HOTOSM Ecuador · Cultivos: ESA WorldCover 2021 v200 (clase 40)
 - **Metodología:** Extensión máxima acumulada de inundación (Copernicus GFM; excluye el agua permanente según la máscara de referencia de GFM) cruzada con población por fracción de píxel (WorldPop), infraestructura OSM por intersección sin buffer y cultivos (ESA WorldCover clase 40).
 - **Alcance:** Mínimo detectado por radar en llanuras
-- **Cobertura:** GFM solo puede detectar inundación en el 38,7 % del área de Los Ríos (fuera de su máscara de exclusión: relieve alto sobre el drenaje, vegetación densa, zonas urbanas, sombra de radar); por eso las parroquias con menos del 50 % de área sensible se marcan con cobertura baja. pct_area_observada (al menos una pasada válida) se conserva. Los polígonos de inundación EMSR se suman como capa complementaria (capa inundacion_emsr). Detalle por parroquia en los_rios_gfm_cobertura.csv.
+- **Cobertura:** GFM solo puede detectar inundación en el 38,7 % del área de Los Ríos (fuera de su máscara de exclusión: relieve alto sobre el drenaje, vegetación densa, zonas urbanas, sombra de radar); por eso las parroquias con menos del 50 % de área sensible se marcan con cobertura baja. pct_area_observada (al menos una pasada válida) se conserva. Detalle por parroquia en los_rios_gfm_cobertura.csv.
 
 ## Totales provinciales
 
