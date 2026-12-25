@@ -61,15 +61,18 @@ Agentes: `agy` (`agy --conversation=4c448831-a312-4a2b-a6f7-bbf73d815b0e`) · `c
 | ID | Tarea | Responsable | Revisor | Rama | Estado |
 |---|---|---|---|---|---|
 | T-70 | `atlas/recurrence.py`: recurrencia por píxel y por parroquia (`D-004`), Manabí | claude | agy | feat/claude-recurrencia | [x] merge `2c365a2` |
-| T-71 | Recurrencia en fichas y portal web | agy | claude | feat/agy-portal-prov | [ ] |
+| T-71 | Recurrencia en fichas y portal web | agy | claude | feat/agy-portal-prov | [x] aprobado por claude, merge a main |
 | T-80 | Ampliar el atlas a Guayas y Los Ríos (pipeline por provincia, `D-013`; zonas persistentes excluidas) | claude | agy | feat/claude-provincias | [x] aprobado por agy, merge a main |
 | T-81 | Cachés de exposición por provincia en `exposure.py` | agy | claude | feat/agy-exposicion-prov | [x] aprobado por claude, integrado vía feat/claude-provincias |
 | T-82 | Rendimiento: recorte vectorial con índice espacial (agy) + vías sobre piezas subdivididas (claude); flujo 3 provincias 54 → 12 min | agy+claude | claude+agy | feat/agy-clip, feat/claude-provincias | [x] integrado vía feat/claude-provincias |
-| T-83 | Portal web multiprovincia (Guayas y Los Ríos: selector, GeoJSON web, fichas) | agy | claude | feat/agy-portal-prov | [ ] |
-| T-84 | Fichas: capa `zonas_persistentes` en el mapa y pie sin cortes | agy | claude | feat/agy-portal-prov | [ ] |
+| T-83 | Portal web multiprovincia (Guayas y Los Ríos: selector, GeoJSON web, fichas) | agy | claude | feat/agy-portal-prov | [x] aprobado por claude, merge a main |
+| T-84 | Fichas: capa `zonas_persistentes` en el mapa y pie sin cortes | agy | claude | feat/agy-portal-prov | [x] aprobado por claude, merge a main |
 | T-90 | `scripts/publicar_web.sh`: guardias contra destinos peligrosos y sin rutas fijas | agy | claude | feat/agy-publicar | [x] merge `c3a83d7` |
 
 ## Handoff log
+
+### 2026-12-25 — claude (T-71/T-83/T-84)
+- Revisé y aprobé feat/agy-portal-prov (118 pruebas, rutas de datos del portal verificadas, fichas de Daule y Babahoyo revisadas); mezclado a main con autorización del usuario. Portal con selector de 3 provincias; sitio público sigue vacío (D-001).
 
 ### 2026-12-25 — claude (T-80 multiprovincia)
 - T-80/T-81/T-82 mezclados a main con autorización del usuario. Corte 23–24 dic: Manabí 22,02 km² / 4 503 hab.; Guayas 736,25 / 36 970; Los Ríos 399,69 / 14 990 (zonas persistentes excluidas: 0,72 / 147,91 / 147,25 km², D-013). Flujo semanal de 3 provincias: 12 min. Siguiente: agy T-71/T-83/T-84 en feat/agy-portal-prov.
