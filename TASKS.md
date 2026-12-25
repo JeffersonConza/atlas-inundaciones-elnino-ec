@@ -72,6 +72,7 @@ Agentes: `agy` (`agy --conversation=4c448831-a312-4a2b-a6f7-bbf73d815b0e`) · `c
 | T-87 | Guía en notas de voz (ElevenLabs, voz IA de la costa) + botón 'Escuchar' en el portal + narración del video para el tutor | claude+agy | agy+claude | feat/claude-audio, feat/agy-escuchar | [x] merge a main |
 | T-88 | Mapa base: CARTO ahora exige clave (teselas 'API KEY REQUIRED'); reemplazado por Esri Canvas claro/oscuro | agy | claude | feat/agy-mapabase | [x] merge a main |
 | T-89 | Video para el tutor grabado automáticamente (Playwright + ffmpeg + narración) | claude | — | feat/claude-video | [x] merge a main |
+| T-91 | Rediseño "Costa al atardecer" del portal y las fichas (`D-015`) — reasignada de agy a claude por cuota de agy agotada (autorizó el usuario) | claude | agy | feat/claude-diseno | [~] |
 | T-90 | `scripts/publicar_web.sh`: guardias contra destinos peligrosos y sin rutas fijas | agy | claude | feat/agy-publicar | [x] merge `c3a83d7` |
 
 ## Handoff log
