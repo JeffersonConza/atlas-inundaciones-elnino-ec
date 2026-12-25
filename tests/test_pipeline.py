@@ -231,3 +231,39 @@ def test_split_persistent_excludes_paddy_like_pixels():
     impacto, persist = pipeline.split_persistent(stack, inside)
     assert impacto.tolist() == [[False, True, False, False]]  # 6/12 = 50 % → persistente; col 3 fuera
     assert persist.tolist() == [[False, False, True, False]]
+
+
+def test_render_outputs_non_main_province_exports_web_geojson(tmp_path):
+    processed = tmp_path / "processed"
+    parr = gpd.GeoDataFrame(
+        {
+            "parroquia_codigo": ["EC090650", "EC090652"], "parroquia": ["Daule", "Laurel"],
+            "canton_codigo": ["EC0906", "EC0906"], "canton": ["Daule", "Daule"],
+            "provincia_codigo": ["EC09", "EC09"], "provincia": ["Guayas", "Guayas"],
+        },
+        geometry=[box(-80.0, -1.9, -79.9, -1.8), box(-79.9, -1.9, -79.8, -1.8)], crs="EPSG:4326",
+    )
+    parr["area_km2"] = parr.to_crs("EPSG:32717").area / 1e6
+    exp = pd.DataFrame({
+        "parroquia_codigo": ["EC090650", "EC090652"], "population": [1000.0, 500.0],
+        "schools_count": [2, 1], "health_count": [1, 0], "roads_km": [10.0, 5.0], "cropland_ha": [50.0, 0.0],
+    })
+    table, _ = impact.synthetic_package(parr, exp)
+    flood = gpd.GeoDataFrame(geometry=[box(-79.98, -1.88, -79.92, -1.82)], crs="EPSG:4326")
+    pers = gpd.GeoDataFrame({"clase": ["persistente (posible arrozal/humedal)"]},
+                            geometry=[box(-79.88, -1.88, -79.84, -1.84)], crs="EPSG:4326")
+    impact.write_package(
+        table, flood,
+        {"provincia": "Guayas", "fecha_inicio": "2026-08-29", "fecha_corte": "2026-12-24",
+         "n_dias_observacion": 68, "n_escenas": 317},
+        processed, prefix="guayas_impacto", extra_layers={impact.LAYER_PERSISTENTES: pers},
+    )
+    docs = tmp_path / "docs"
+    out = pipeline.render_outputs(processed, docs, cards=False, prov="guayas")
+    data_dir = docs / "data" / "guayas"
+    for name in ("guayas_parroquias_web.geojson", "guayas_inundacion_gfm_web.geojson",
+                 "guayas_zonas_persistentes_web.geojson"):
+        gj = json.loads((data_dir / name).read_text(encoding="utf-8"))
+        assert gj["type"] == "FeatureCollection" and gj["features"], name
+    assert set(out["geojson"]) == {"parroquias_geojson", "gfm_geojson", "persistentes_geojson"}
+    assert not (docs / "data" / "manabi_parroquias_web.geojson").exists()

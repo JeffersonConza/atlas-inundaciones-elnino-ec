@@ -328,11 +328,10 @@ def recurrence_summary(processed_dir: Path | None = None, prov: str = PROV) -> s
 
 def render_outputs(processed_dir: Path | None = None, docs_dir: Path | None = None,
                    cards: bool = True, prov: str = PROV) -> dict[str, object]:
-    """Tablas y meta para la web y fichas cantonales con ``atlas.report``.
+    """Tablas, capas GeoJSON web, metadatos y fichas cantonales con ``atlas.report``.
 
-    Manabí escribe en ``docs/data`` y ``docs/fichas`` (como hasta ahora); las demás provincias en
-    ``docs/data/<prov>/`` y ``docs/fichas/<prov>/``. Las capas GeoJSON del mapa web por ahora solo
-    se generan para Manabí: el portal multiprovincia es T-83 (agy).
+    Manabí escribe en ``docs/data`` y ``docs/fichas`` (compatibilidad con rutas actuales);
+    las demás provincias en ``docs/data/<prov>/`` y ``docs/fichas/<prov>/`` (T-83).
     """
     from atlas import report
 
@@ -341,19 +340,38 @@ def render_outputs(processed_dir: Path | None = None, docs_dir: Path | None = No
     prefix = f"{prov}_impacto"
     parroquias, flood_gdf, meta = report.load_impact_package(processed_dir, prefix=prefix)
     emsr_gdf = report.load_emsr_layer(processed_dir, prefix=prefix)
+    persistent_gdf = report.load_persistent_layer(processed_dir, prefix=prefix)
+    recurrence_df = report.load_recurrence_table(processed_dir, prov=prov)
     main_prov = prov == "manabi"
     data_dir = docs_dir / "data" if main_prov else docs_dir / "data" / prov
     cards_dir = docs_dir / "fichas" if main_prov else docs_dir / "fichas" / prov
-    out = {"tablas": report.export_summary_tables(parroquias, data_dir, meta, meta_filename=f"{prefix}_meta.json")}
+    out: dict[str, object] = {
+        "tablas": report.export_summary_tables(parroquias, data_dir, meta, meta_filename=f"{prefix}_meta.json"),
+        "geojson": report.export_web_geometries(
+            parroquias,
+            data_dir,
+            flood_gdf=flood_gdf,
+            emsr_gdf=emsr_gdf,
+            persistent_gdf=persistent_gdf,
+            prefix=prov,
+        ),
+    }
+    rec_csv = processed_dir / f"{prov}_recurrencia_parroquias.csv"
+    if rec_csv.exists():
+        out["recurrencia_csv"] = Path(shutil.copy2(rec_csv, data_dir / rec_csv.name))
     if main_prov:
-        # Capas GeoJSON del mapa Leaflet: se regeneran junto con las cifras (T-40)
-        out["geojson"] = report.export_web_geometries(parroquias, data_dir, flood_gdf=flood_gdf, emsr_gdf=emsr_gdf)
         validation_file = processed_dir / VALIDATION_FILE
         if validation_file.exists():
             out["validacion"] = Path(shutil.copy2(validation_file, data_dir / VALIDATION_FILE))
     if cards:
         out["fichas"] = report.generate_all_canton_cards(
-            parroquias, meta, cards_dir, flood_gdf=flood_gdf, emsr_gdf=emsr_gdf,
+            parroquias,
+            meta,
+            cards_dir,
+            flood_gdf=flood_gdf,
+            emsr_gdf=emsr_gdf,
+            persistent_gdf=persistent_gdf,
+            recurrence_df=recurrence_df,
         )
     return out
 

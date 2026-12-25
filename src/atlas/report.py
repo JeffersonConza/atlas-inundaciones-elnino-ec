@@ -41,6 +41,7 @@ SCHEMA_VERSION = "1.0"
 GPKG_LAYER_PARROQUIAS = "parroquias"
 GPKG_LAYER_FLOOD = "inundacion_max"
 GPKG_LAYER_EMSR = "inundacion_emsr"
+GPKG_LAYER_PERSISTENTES = "zonas_persistentes"
 
 OFFICIAL_SOURCE_NOTE = (
     "Las cifras oficiales de emergencia corresponden a la "
@@ -146,6 +147,8 @@ class ReportMetadata:
     criterio_cobertura: str | None = None
     pct_area_sensible_provincia: float | None = None
     nota_cobertura: str | None = None
+    criterio_persistentes: str | None = None
+    zonas_persistentes_excluidas_km2: float | None = None
 
     def __post_init__(self) -> None:
         if self.aviso.strip() != config.DISCLAIMER:
@@ -220,6 +223,16 @@ class ReportMetadata:
             nota_cobertura=(
                 str(data["nota_cobertura"])
                 if data.get("nota_cobertura") is not None
+                else None
+            ),
+            criterio_persistentes=(
+                str(data["criterio_persistentes"])
+                if data.get("criterio_persistentes") is not None
+                else None
+            ),
+            zonas_persistentes_excluidas_km2=(
+                float(data["zonas_persistentes_excluidas_km2"])
+                if data.get("zonas_persistentes_excluidas_km2") is not None
                 else None
             ),
         )
@@ -335,6 +348,89 @@ def load_emsr_layer(
     if raw.empty:
         return None
     return raw.to_crs(config.CRS_STORAGE)
+
+
+def load_persistent_layer(
+    processed_dir: Path | str,
+    prefix: str = "manabi_impacto",
+) -> gpd.GeoDataFrame | None:
+    """Carga la capa opcional ``zonas_persistentes`` (``D-013``) si existe en el GeoPackage."""
+    gpkg_path = Path(processed_dir) / f"{prefix}_parroquias.gpkg"
+    if not gpkg_path.exists():
+        return None
+    layers = {name for name, _ in pyogrio.list_layers(gpkg_path)}
+    if GPKG_LAYER_PERSISTENTES not in layers:
+        return None
+    raw = gpd.read_file(gpkg_path, layer=GPKG_LAYER_PERSISTENTES)
+    if raw.empty:
+        return None
+    return raw.to_crs(config.CRS_STORAGE)
+
+
+def load_recurrence_table(
+    processed_dir: Path | str,
+    prov: str = "manabi",
+) -> pd.DataFrame | None:
+    """Carga ``<prov>_recurrencia_parroquias.csv`` (``D-004``) si existe y no está vacío."""
+    csv_path = Path(processed_dir) / f"{prov}_recurrencia_parroquias.csv"
+    if not csv_path.exists():
+        return None
+    df = pd.read_csv(csv_path, dtype={"parroquia_codigo": str, "canton_codigo": str})
+    if df.empty:
+        return None
+    return df
+
+
+def _clip_layer_for_card(
+    layer_gdf: gpd.GeoDataFrame | None,
+    canton_union: Any,
+) -> gpd.GeoDataFrame | None:
+    """Pre-filtra por índice espacial y recorta una capa al contorno cantonal en ``CRS_METRIC``."""
+    if layer_gdf is None or layer_gdf.empty:
+        return None
+    crs_str = str(layer_gdf.crs) if layer_gdf.crs is not None else ""
+    layer_m = layer_gdf if crs_str == config.CRS_METRIC else layer_gdf.to_crs(config.CRS_METRIC)
+    hits = layer_m.sindex.query(canton_union, predicate="intersects")
+    if len(hits) == 0:
+        return None
+    clipped = layer_m.iloc[hits].clip(canton_union)
+    clipped = clipped.loc[clipped.geometry.notna() & ~clipped.geometry.is_empty]
+    return clipped if not clipped.empty else None
+
+
+def _build_canton_recurrence_note(
+    canton_gdf: gpd.GeoDataFrame,
+    recurrence_df: pd.DataFrame | None,
+) -> str | None:
+    """Resume en 1–2 líneas la recurrencia ``D-004`` de las parroquias del cantón."""
+    if recurrence_df is None or recurrence_df.empty or "parroquia_codigo" not in recurrence_df.columns:
+        return None
+    codes = set(canton_gdf["parroquia_codigo"].astype(str))
+    sub = recurrence_df.loc[recurrence_df["parroquia_codigo"].astype(str).isin(codes)].copy()
+    if sub.empty:
+        return None
+    rec_km2 = float(pd.to_numeric(sub.get("area_recurrente_km2", 0.0), errors="coerce").fillna(0.0).sum())
+    pers_km2 = float(pd.to_numeric(sub.get("area_persistente_km2", 0.0), errors="coerce").fillna(0.0).sum())
+    pop_rec = float(pd.to_numeric(sub.get("poblacion_zona_recurrente", 0.0), errors="coerce").fillna(0.0).sum())
+    if rec_km2 <= 0.0 and pers_km2 <= 0.0:
+        return (
+            "Recurrencia GFM (D-004, ≥2 pasadas): 0,0 km² — sin zonas recurrentes ni "
+            "persistentes detectadas (≥10 pasadas sensibles)."
+        )
+    parts = [f"Recurrencia GFM (D-004, ≥2 pasadas): {_fmt_num(rec_km2, 1)} km²"]
+    if pop_rec >= 1.0:
+        parts[-1] += f" (~{_fmt_int(pop_rec)} hab.)"
+    if pers_km2 > 0.0:
+        parts.append(f"Persistente excluida: {_fmt_num(pers_km2, 1)} km²")
+    sub["_rec"] = pd.to_numeric(sub.get("area_recurrente_km2", 0.0), errors="coerce").fillna(0.0)
+    top = sub.loc[sub["_rec"] > 0.05].sort_values("_rec", ascending=False).head(3)
+    if not top.empty:
+        top_txt = ", ".join(
+            f"{_short_label(str(r['parroquia']), 16, drop_parens=True)} ({_fmt_num(r['_rec'], 1)})"
+            for _, r in top.iterrows()
+        )
+        parts.append(f"Principales (km²): {top_txt}")
+    return " · ".join(parts) + "."
 
 
 def load_impact_package(
@@ -511,6 +607,18 @@ def _build_summary_markdown(
             f"- **Fuentes:** {_format_sources_line(metadata)}",
             f"- **Metodología:** {metadata.metodologia}",
             *([f"- **Alcance:** {metadata.etiqueta_alcance}"] if metadata.etiqueta_alcance else []),
+            *(
+                [
+                    f"- **Zonas persistentes (arrozales/humedales):** {metadata.criterio_persistentes}"
+                    + (
+                        f" ({_fmt_num(metadata.zonas_persistentes_excluidas_km2, 2)} km² excluidos)"
+                        if metadata.zonas_persistentes_excluidas_km2 is not None
+                        else ""
+                    )
+                ]
+                if metadata.criterio_persistentes
+                else []
+            ),
             *([f"- **Cobertura:** {metadata.nota_cobertura}"] if metadata.nota_cobertura else []),
             "",
             "## Totales provinciales",
@@ -678,6 +786,8 @@ def render_canton_card(
     *,
     flood_gdf: gpd.GeoDataFrame | None = None,
     emsr_gdf: gpd.GeoDataFrame | None = None,
+    persistent_gdf: gpd.GeoDataFrame | None = None,
+    recurrence_df: pd.DataFrame | None = None,
     dpi: int = 200,
     allow_synthetic: bool = False,
 ) -> Path:
@@ -697,9 +807,42 @@ def render_canton_card(
     canton_gdf["cobertura_baja"] = canton_gdf["cobertura_baja"].astype(bool)
     canton_summary = summarize_by_canton(canton_gdf.drop(columns=["geometry"])).iloc[0]
     has_low_cov = bool(canton_gdf["cobertura_baja"].any())
+    rec_note = _build_canton_recurrence_note(canton_gdf, recurrence_df)
 
-    # --- Preparar figura A4 horizontal (11.69 x 8.27 in) ---
+    # --- Preparar bloques del pie antes de la rejilla para altura dinámica (T-84) ---
     fig = plt.figure(figsize=(11.69, 8.27), dpi=dpi, facecolor="#ffffff")
+    fig_h_pt = fig.get_figheight() * 72.0
+    sources_line = textwrap.fill(
+        f"Fuentes ({metadata.fecha_corte}): {_format_sources_line(metadata)}",
+        width=208,
+    )
+    method_line = textwrap.fill(f"Metodología: {metadata.metodologia}", width=206)
+    lim_text = textwrap.fill("Limitaciones: " + " · ".join(metadata.limitaciones), width=208)
+    val_note = metadata.nota_validacion or "Validación GFM vs. EMSR936 (Milagro) pendiente de ejecución (T-13 / T-20)."
+    cov_note = f" · {_coverage_note_text(metadata, canton_gdf)}" if has_low_cov else ""
+    val_text = textwrap.fill(
+        f"Validación: {val_note}{cov_note} · D-009 v{metadata.version_esquema} · Generado: {metadata.generado_el}",
+        width=212,
+    )
+    footer_blocks = [
+        (sources_line, 5.25, "#334155", "bold"),
+        (method_line, 5.2, "#475569", "normal"),
+        (lim_text, 5.1, "#475569", "normal"),
+        (val_text, 4.95, "#64748b", "normal"),
+    ]
+    footer_top_pad = 0.008
+    footer_bottom_pad = 0.011
+    footer_block_gap = 0.0040
+    footer_linespacing = 1.18
+    needed_footer_h = footer_top_pad + footer_bottom_pad
+    for idx_b, (block, fsize, _, _) in enumerate(footer_blocks):
+        n_lines = block.count("\n") + 1
+        needed_footer_h += n_lines * (fsize * footer_linespacing / fig_h_pt)
+        if idx_b < len(footer_blocks) - 1:
+            needed_footer_h += footer_block_gap
+    footer_h = max(0.148, min(needed_footer_h, 0.22))
+
+    # --- Rejilla A4 horizontal (11.69 x 8.27 in) ---
     gs = GridSpec(
         nrows=3,
         ncols=2,
@@ -708,7 +851,7 @@ def render_canton_card(
         left=0.04,
         right=0.965,
         top=0.84,
-        bottom=0.172,
+        bottom=footer_h + 0.022,
         hspace=0.33,
         wspace=0.26,
     )
@@ -865,35 +1008,43 @@ def render_canton_card(
             zorder=3,
         )
 
-    # Recorte opcional de inundación máxima al cantón
+    # Recorte de capas opcionales al cantón (pre-filtradas por índice espacial)
     canton_union = canton_gdf.geometry.union_all()
-    if flood_gdf is not None and not flood_gdf.empty:
-        flood_m = flood_gdf.to_crs(config.CRS_METRIC)
-        flood_clip = flood_m.clip(canton_union)
-        if not flood_clip.empty:
-            flood_clip.plot(
-                ax=ax_map,
-                facecolor="#0284c7",
-                edgecolor="#082f49",
-                linewidth=0.65,
-                alpha=0.72,
-                zorder=4,
-            )
+    persistent_clip = _clip_layer_for_card(persistent_gdf, canton_union)
+    has_persistent_in_canton = persistent_clip is not None
+    if has_persistent_in_canton:
+        persistent_clip.plot(
+            ax=ax_map,
+            facecolor="#84cc16",
+            edgecolor="#3f6212",
+            linewidth=0.45,
+            alpha=0.50,
+            hatch="\\\\",
+            zorder=3.6,
+        )
 
-    has_emsr_in_canton = False
-    if emsr_gdf is not None and not emsr_gdf.empty:
-        emsr_m = emsr_gdf.to_crs(config.CRS_METRIC)
-        emsr_clip = emsr_m.clip(canton_union)
-        if not emsr_clip.empty:
-            has_emsr_in_canton = True
-            emsr_clip.plot(
-                ax=ax_map,
-                facecolor="#dc2626",
-                edgecolor="#7f1d1d",
-                linewidth=0.85,
-                alpha=0.82,
-                zorder=4.5,
-            )
+    flood_clip = _clip_layer_for_card(flood_gdf, canton_union)
+    if flood_clip is not None:
+        flood_clip.plot(
+            ax=ax_map,
+            facecolor="#0284c7",
+            edgecolor="#082f49",
+            linewidth=0.65,
+            alpha=0.72,
+            zorder=4,
+        )
+
+    emsr_clip = _clip_layer_for_card(emsr_gdf, canton_union)
+    has_emsr_in_canton = emsr_clip is not None
+    if has_emsr_in_canton:
+        emsr_clip.plot(
+            ax=ax_map,
+            facecolor="#dc2626",
+            edgecolor="#7f1d1d",
+            linewidth=0.85,
+            alpha=0.82,
+            zorder=4.5,
+        )
 
     # Márgenes limpios
     minx, miny, maxx, maxy = canton_gdf.total_bounds
@@ -964,6 +1115,16 @@ def render_canton_card(
         legend_handles.append(
             mpatches.Patch(facecolor="#dc2626", edgecolor="#7f1d1d", alpha=0.82, label="EMSR complementario")
         )
+    if has_persistent_in_canton:
+        legend_handles.append(
+            mpatches.Patch(
+                facecolor="#84cc16",
+                edgecolor="#3f6212",
+                alpha=0.55,
+                hatch="\\\\",
+                label="Agua persistente (posible arrozal/humedal), excluida",
+            )
+        )
     if has_low_cov:
         legend_handles.append(
             mpatches.Patch(
@@ -989,10 +1150,11 @@ def render_canton_card(
     )
 
     leg_gap = 0.008
-    leg_h = 0.029 if legend_handles else 0.0
+    use_two_rows = len(legend_handles) >= 3
+    leg_h = (0.052 if use_two_rows else 0.029) if legend_handles else 0.0
     cbar_gap = 0.030
     cbar_h = 0.019
-    cbar_bottom_pad = 0.018
+    cbar_bottom_pad = 0.016
     below_h = (leg_gap + leg_h if legend_handles else 0.0) + cbar_gap + cbar_h + cbar_bottom_pad
 
     data_w = (maxx + dx) - (minx - dx)
@@ -1021,14 +1183,14 @@ def render_canton_card(
             loc="upper center",
             bbox_to_anchor=(slot.x0 + slot.width / 2.0, map_y0 - leg_gap),
             bbox_transform=fig.transFigure,
-            ncol=min(len(legend_handles), 3),
-            fontsize=6.2,
+            ncol=2 if use_two_rows else len(legend_handles),
+            fontsize=6.0 if use_two_rows else 6.2,
             frameon=True,
             framealpha=0.95,
             edgecolor="#cbd5e1",
-            columnspacing=1.0,
+            columnspacing=0.9,
             handlelength=1.35,
-            borderpad=0.45,
+            borderpad=0.42,
         )
 
     # Barra de colores horizontal inmediatamente debajo de la leyenda (o del mapa)
@@ -1116,12 +1278,13 @@ def render_canton_card(
             ]
         )
 
+    table_bbox = [0.0, 0.17, 1.0, 0.77] if rec_note else [0.0, 0.0, 1.0, 0.94]
     table = ax_tbl.table(
         cellText=table_rows,
         colLabels=col_labels,
         colWidths=[0.27, 0.23, 0.13, 0.12, 0.12, 0.13],
         loc="upper center",
-        bbox=[0.0, 0.0, 1.0, 0.94],
+        bbox=table_bbox,
         cellLoc="center",
     )
     table.auto_set_font_size(False)
@@ -1142,6 +1305,31 @@ def render_canton_card(
             if c_idx == 0:
                 cell._loc = "left"  # noqa: SLF001
 
+    if rec_note:
+        ax_tbl.add_patch(
+            mpatches.FancyBboxPatch(
+                (0.0, 0.0),
+                1.0,
+                0.13,
+                boxstyle="round,pad=0.0,rounding_size=0.02",
+                facecolor="#f1f5f9",
+                edgecolor="#cbd5e1",
+                linewidth=0.7,
+                transform=ax_tbl.transAxes,
+            )
+        )
+        ax_tbl.text(
+            0.018,
+            0.065,
+            textwrap.fill(rec_note, width=96),
+            fontsize=5.85,
+            color="#334155",
+            va="center",
+            ha="left",
+            linespacing=1.22,
+            transform=ax_tbl.transAxes,
+        )
+
     # --- Marca de agua para borradores sintéticos ---
     if metadata.sintetico:
         fig.text(
@@ -1158,32 +1346,13 @@ def render_canton_card(
             zorder=20,
         )
 
-    # --- Pie de página obligatorio (AGENTS.md §4.3) ---
+    # --- Pie de página obligatorio (AGENTS.md §4.3) con altura dinámica (T-84) ---
     fig.patches.append(
         mpatches.Rectangle(
-            (0.0, 0.0), 1.0, 0.148, transform=fig.transFigure, facecolor="#f8fafc", edgecolor="#cbd5e1", linewidth=0.8
+            (0.0, 0.0), 1.0, footer_h, transform=fig.transFigure, facecolor="#f8fafc", edgecolor="#cbd5e1", linewidth=0.8
         )
     )
-    sources_line = textwrap.fill(
-        f"Fuentes ({metadata.fecha_corte}): {_format_sources_line(metadata)}",
-        width=198,
-    )
-    method_line = textwrap.fill(f"Metodología: {metadata.metodologia}", width=196)
-    lim_text = textwrap.fill("Limitaciones: " + " · ".join(metadata.limitaciones), width=198)
-    val_note = metadata.nota_validacion or "Validación GFM vs. EMSR936 (Milagro) pendiente de ejecución (T-13 / T-20)."
-    cov_note = f" · {_coverage_note_text(metadata, canton_gdf)}" if has_low_cov else ""
-    val_text = textwrap.fill(
-        f"Validación: {val_note}{cov_note} · D-009 v{metadata.version_esquema} · Generado: {metadata.generado_el}",
-        width=202,
-    )
-    footer_blocks = [
-        (sources_line, 5.45, "#334155", "bold"),
-        (method_line, 5.4, "#475569", "normal"),
-        (lim_text, 5.3, "#475569", "normal"),
-        (val_text, 5.15, "#64748b", "normal"),
-    ]
-    fig_h_pt = fig.get_figheight() * 72.0
-    y_cursor = 0.142
+    y_cursor = footer_h - footer_top_pad
     for block, fsize, fcolor, fweight in footer_blocks:
         fig.text(
             0.036,
@@ -1193,10 +1362,10 @@ def render_canton_card(
             color=fcolor,
             fontweight=fweight,
             va="top",
-            linespacing=1.22,
+            linespacing=footer_linespacing,
         )
         n_lines = block.count("\n") + 1
-        y_cursor -= n_lines * (fsize * 1.22 / fig_h_pt) + 0.0045
+        y_cursor -= n_lines * (fsize * footer_linespacing / fig_h_pt) + footer_block_gap
 
     out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -1208,6 +1377,18 @@ def render_canton_card(
     return out
 
 
+def _prepare_card_layer(layer_gdf: gpd.GeoDataFrame | None) -> gpd.GeoDataFrame | None:
+    """Reproyecta a ``CRS_METRIC`` y explota multipolígonos una sola vez para acelerar las fichas."""
+    if layer_gdf is None or layer_gdf.empty:
+        return None
+    projected = layer_gdf.to_crs(config.CRS_METRIC).explode(index_parts=False, ignore_index=True)
+    projected = projected.loc[projected.geometry.notna() & ~projected.geometry.is_empty].reset_index(drop=True)
+    if projected.empty:
+        return None
+    _ = projected.sindex  # construir índice espacial una vez
+    return projected
+
+
 def generate_all_canton_cards(
     impact_gdf: gpd.GeoDataFrame,
     metadata: ReportMetadata,
@@ -1217,6 +1398,8 @@ def generate_all_canton_cards(
     cantons: list[str] | tuple[str, ...] | None = None,
     flood_gdf: gpd.GeoDataFrame | None = None,
     emsr_gdf: gpd.GeoDataFrame | None = None,
+    persistent_gdf: gpd.GeoDataFrame | None = None,
+    recurrence_df: pd.DataFrame | None = None,
     dpi: int = 200,
     allow_synthetic: bool = False,
 ) -> list[Path]:
@@ -1226,6 +1409,10 @@ def generate_all_canton_cards(
 
     out_dir = Path(output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+
+    flood_m = _prepare_card_layer(flood_gdf)
+    emsr_m = _prepare_card_layer(emsr_gdf)
+    persistent_m = _prepare_card_layer(persistent_gdf)
 
     available = sorted(impact_gdf["canton"].astype(str).unique())
     targets = list(cantons) if cantons is not None else available
@@ -1244,8 +1431,10 @@ def generate_all_canton_cards(
                     impact_gdf,
                     metadata,
                     dest,
-                    flood_gdf=flood_gdf,
-                    emsr_gdf=emsr_gdf,
+                    flood_gdf=flood_m,
+                    emsr_gdf=emsr_m,
+                    persistent_gdf=persistent_m,
+                    recurrence_df=recurrence_df,
                     dpi=dpi,
                     allow_synthetic=allow_synthetic,
                 )
@@ -1312,21 +1501,67 @@ def _write_geojson_clean(
     return dest
 
 
+def _write_simplified_web_layer(
+    gdf: gpd.GeoDataFrame,
+    dest: Path,
+    *,
+    initial_tolerance: float,
+    coord_precision: int,
+    max_bytes: int,
+    prop_decimals: dict[str, int] | None = None,
+    drop_micro_polygons: bool = False,
+) -> Path:
+    """Simplifica y escribe una capa GeoJSON; si supera ``max_bytes``, escala tolerancia."""
+    work = gdf.copy()
+    if initial_tolerance > 0:
+        work["geometry"] = work.geometry.simplify(initial_tolerance, preserve_topology=True)
+        work = work.loc[~work.geometry.is_empty & work.geometry.notna()].copy()
+    _write_geojson_clean(work, dest, coord_precision=coord_precision, prop_decimals=prop_decimals)
+    if max_bytes <= 0 or dest.stat().st_size <= max_bytes:
+        return dest
+
+    for tol in (0.0005, 0.0008, 0.0012, 0.0018, 0.0025, 0.0035):
+        if tol <= initial_tolerance:
+            continue
+        candidate = gdf.copy()
+        if drop_micro_polygons:
+            min_area_deg2 = (tol * 1.5) ** 2
+            candidate = candidate.loc[candidate.geometry.area >= min_area_deg2].copy()
+            if candidate.empty:
+                candidate = gdf.copy()
+        candidate["geometry"] = candidate.geometry.simplify(tol, preserve_topology=True)
+        candidate = candidate.loc[~candidate.geometry.is_empty & candidate.geometry.notna()].copy()
+        _write_geojson_clean(
+            candidate,
+            dest,
+            coord_precision=min(coord_precision, 4),
+            prop_decimals=prop_decimals,
+        )
+        if dest.stat().st_size <= max_bytes:
+            return dest
+    return dest
+
+
 def export_web_geometries(
     parroquias_gdf: gpd.GeoDataFrame,
     output_dir: Path | str,
     *,
     flood_gdf: gpd.GeoDataFrame | None = None,
     emsr_gdf: gpd.GeoDataFrame | None = None,
+    persistent_gdf: gpd.GeoDataFrame | None = None,
+    prefix: str = "manabi",
     parish_tolerance: float = 0.001,
     flood_tolerance: float = 0.00025,
+    persistent_tolerance: float = 0.00035,
     coord_precision: int = 5,
+    max_bytes: int = 2_800_000,
 ) -> dict[str, Path]:
-    """Exporta capas GeoJSON livianas en ``EPSG:4326`` para el mapa web interactivo.
+    """Exporta capas GeoJSON livianas (``< 3 MB``) en ``EPSG:4326`` para el mapa web.
 
-    - ``manabi_parroquias_web.geojson``: 75 parroquias con métricas ``D-009``/``D-011``.
-    - ``manabi_inundacion_gfm_web.geojson``: extensión GFM sin solapar con ``emsr_gdf``.
-    - ``manabi_inundacion_emsr_web.geojson``: capa complementaria EMSR (p. ej. ``EMSR939``).
+    - ``{prefix}_parroquias_web.geojson``: parroquias con métricas ``D-009``/``D-011``.
+    - ``{prefix}_inundacion_gfm_web.geojson``: extensión GFM sin solapar con ``emsr_gdf``.
+    - ``{prefix}_inundacion_emsr_web.geojson``: capa complementaria EMSR (si existe).
+    - ``{prefix}_zonas_persistentes_web.geojson``: agua persistente excluida (si existe).
     """
     validate_impact_table(parroquias_gdf)
     out_dir = Path(output_dir)
@@ -1335,8 +1570,6 @@ def export_web_geometries(
 
     parr = parroquias_gdf.to_crs(config.CRS_STORAGE).copy()
     parr["geometry"] = parr.geometry.make_valid()
-    if parish_tolerance > 0:
-        parr["geometry"] = parr.geometry.simplify(parish_tolerance, preserve_topology=True)
     parr = parr.loc[~parr.geometry.is_empty & parr.geometry.notna()].copy()
     parr["cobertura_baja"] = parr["cobertura_baja"].astype(bool)
 
@@ -1354,11 +1587,14 @@ def export_web_geometries(
         "cultivos_total_ha": 1,
         "cultivos_expuestos_ha": 1,
     }
-    written["parroquias_geojson"] = _write_geojson_clean(
+    written["parroquias_geojson"] = _write_simplified_web_layer(
         parr,
-        out_dir / "manabi_parroquias_web.geojson",
+        out_dir / f"{prefix}_parroquias_web.geojson",
+        initial_tolerance=parish_tolerance,
         coord_precision=coord_precision,
+        max_bytes=max_bytes,
         prop_decimals=prop_decimals,
+        drop_micro_polygons=False,
     )
 
     emsr_clean: gpd.GeoDataFrame | None = None
@@ -1368,32 +1604,71 @@ def export_web_geometries(
         emsr_clean = emsr_clean.loc[~emsr_clean.geometry.is_empty & emsr_clean.geometry.notna()].copy()
         keep_cols = [c for c in ("evento", "fuente", "fecha_imagen") if c in emsr_clean.columns]
         emsr_clean = emsr_clean[[*keep_cols, "geometry"]]
-        written["emsr_geojson"] = _write_geojson_clean(
+        written["emsr_geojson"] = _write_simplified_web_layer(
             emsr_clean,
-            out_dir / "manabi_inundacion_emsr_web.geojson",
+            out_dir / f"{prefix}_inundacion_emsr_web.geojson",
+            initial_tolerance=0.0,
             coord_precision=coord_precision,
+            max_bytes=max_bytes,
+            drop_micro_polygons=False,
         )
 
     if flood_gdf is not None and not flood_gdf.empty:
-        flood_clean = flood_gdf.to_crs(config.CRS_STORAGE).copy()
+        flood_clean = (
+            flood_gdf.to_crs(config.CRS_STORAGE)
+            .explode(index_parts=False, ignore_index=True)
+            .copy()
+        )
         flood_clean["geometry"] = flood_clean.geometry.make_valid()
         if emsr_clean is not None and not emsr_clean.empty:
             emsr_union = emsr_clean.geometry.union_all()
-            flood_clean["geometry"] = flood_clean.geometry.difference(emsr_union).make_valid()
+            hits = flood_clean.sindex.query(emsr_union, predicate="intersects")
+            if len(hits):
+                flood_clean.iloc[hits, flood_clean.columns.get_loc("geometry")] = (
+                    flood_clean.iloc[hits].geometry.difference(emsr_union).make_valid()
+                )
         flood_clean = flood_clean.loc[~flood_clean.geometry.is_empty & flood_clean.geometry.notna()].copy()
-        if flood_tolerance > 0 and not flood_clean.empty:
-            flood_clean["geometry"] = flood_clean.geometry.simplify(flood_tolerance, preserve_topology=True)
-            flood_clean = flood_clean.loc[~flood_clean.geometry.is_empty & flood_clean.geometry.notna()].copy()
         if not flood_clean.empty:
             gfm_out = gpd.GeoDataFrame(
                 {"fuente": ["GFM"] * len(flood_clean)},
                 geometry=flood_clean.geometry.values,
                 crs=config.CRS_STORAGE,
             )
-            written["gfm_geojson"] = _write_geojson_clean(
+            written["gfm_geojson"] = _write_simplified_web_layer(
                 gfm_out,
-                out_dir / "manabi_inundacion_gfm_web.geojson",
+                out_dir / f"{prefix}_inundacion_gfm_web.geojson",
+                initial_tolerance=flood_tolerance,
                 coord_precision=coord_precision,
+                max_bytes=max_bytes,
+                drop_micro_polygons=True,
+            )
+
+    if persistent_gdf is not None and not persistent_gdf.empty:
+        pers_clean = (
+            persistent_gdf.to_crs(config.CRS_STORAGE)
+            .explode(index_parts=False, ignore_index=True)
+            .copy()
+        )
+        pers_clean["geometry"] = pers_clean.geometry.make_valid()
+        pers_clean = pers_clean.loc[~pers_clean.geometry.is_empty & pers_clean.geometry.notna()].copy()
+        if not pers_clean.empty:
+            clase_vals = (
+                pers_clean["clase"].astype(str).tolist()
+                if "clase" in pers_clean.columns
+                else ["persistente (posible arrozal/humedal)"] * len(pers_clean)
+            )
+            pers_out = gpd.GeoDataFrame(
+                {"clase": clase_vals},
+                geometry=pers_clean.geometry.values,
+                crs=config.CRS_STORAGE,
+            )
+            written["persistentes_geojson"] = _write_simplified_web_layer(
+                pers_out,
+                out_dir / f"{prefix}_zonas_persistentes_web.geojson",
+                initial_tolerance=persistent_tolerance,
+                coord_precision=coord_precision,
+                max_bytes=max_bytes,
+                drop_micro_polygons=True,
             )
 
     return written
@@ -1404,6 +1679,7 @@ __all__ = [
     "GPKG_LAYER_EMSR",
     "GPKG_LAYER_FLOOD",
     "GPKG_LAYER_PARROQUIAS",
+    "GPKG_LAYER_PERSISTENTES",
     "OFFICIAL_SOURCE_NOTE",
     "REQUIRED_COLUMNS",
     "SCHEMA_VERSION",
@@ -1413,6 +1689,8 @@ __all__ = [
     "generate_all_canton_cards",
     "load_emsr_layer",
     "load_impact_package",
+    "load_persistent_layer",
+    "load_recurrence_table",
     "render_canton_card",
     "summarize_by_canton",
     "validate_impact_table",
