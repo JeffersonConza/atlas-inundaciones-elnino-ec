@@ -136,12 +136,29 @@ if [[ ! -f "$SRC/.nojekyll" ]]; then
   exit 1
 fi
 
-# Guardia de seguridad: nunca sincronizar datos sintéticos (D-009)
-META="$SRC/data/manabi_impacto_meta.json"
-if [[ -f "$META" ]] && grep -Eq '"sintetico"[[:space:]]*:[[:space:]]*true' "$META"; then
-  echo "ERROR: $META indica 'sintetico': true. Abortando sincronización." >&2
+# Guardia de seguridad: validar todos los *_impacto_meta.json (sintetico=false y aviso obligatorio)
+REQUIRED_DISCLAIMER="Estimación satelital independiente, no es cifra oficial."
+META_FILES=()
+while IFS= read -r meta_path; do
+  [[ -n "$meta_path" ]] && META_FILES+=("$meta_path")
+done < <(find "$SRC/data" -type f -name '*_impacto_meta.json' | sort)
+
+if (( ${#META_FILES[@]} == 0 )); then
+  echo "ERROR: No se encontró ningún *_impacto_meta.json en $SRC/data. Abortando sincronización." >&2
   exit 1
 fi
+
+for meta_file in "${META_FILES[@]}"; do
+  if grep -Eq '"sintetico"[[:space:]]*:[[:space:]]*true' "$meta_file"; then
+    echo "ERROR: $meta_file indica 'sintetico': true. Abortando sincronización." >&2
+    exit 1
+  fi
+  if ! grep -Fq "\"aviso\": \"$REQUIRED_DISCLAIMER\"" "$meta_file" && \
+     ! grep -Eq "\"aviso\"[[:space:]]*:[[:space:]]*\"${REQUIRED_DISCLAIMER//./\\.}\"" "$meta_file"; then
+    echo "ERROR: $meta_file no contiene el aviso obligatorio ('$REQUIRED_DISCLAIMER'). Abortando sincronización." >&2
+    exit 1
+  fi
+done
 
 FILE_COUNT="$(find "$SRC" -type f | wc -l | tr -d ' ')"
 echo "Origen : $SRC ($FILE_COUNT archivos)"

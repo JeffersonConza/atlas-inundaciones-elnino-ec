@@ -1,55 +1,48 @@
-# Portal web interactivo — Atlas de inundaciones El Niño 2026–27 (Manabí)
+# Atlas de inundaciones El Niño 2026–27 — Ecuador
 
-Carpeta estática **autocontenida** (HTML, CSS y JS sin paso de compilación) pensada para:
+> **Estimación satelital independiente, no es cifra oficial.** Las cifras oficiales de emergencia corresponden a la Secretaría Nacional de Gestión de Riesgos (SNGR).
 
-1. **Revisar en local** mientras el repositorio principal `atlas-inundaciones-elnino-ec` permanece privado (`D-001`).
-2. **Publicarse en una Organización independiente de GitHub Pages** (`https://github.com/atlas-inundaciones-ec/atlas-inundaciones-ec.github.io` → `https://atlas-inundaciones-ec.github.io/`) una vez completado el envío previo a la SNGR (`AGENTS.md` §4.2).
+Portal web estático e interactivo con estimaciones de exposición por inundación en tres provincias de la Costa ecuatoriana: **Manabí**, **Guayas** y **Los Ríos** (159 parroquias, 60 cantones y 120 fichas descargables en PNG y PDF).
 
-## Contenido
+## Contenido del portal
 
-- `index.html`, `styles.css`, `app.js`: interfaz móvil con tema claro/oscuro, mapa interactivo Leaflet, tabla ordenable de los 22 cantones, visor de fichas (modal con navegación), sección de validación (`T-20` / `T-60`), galería de la guía de WhatsApp y metodología.
-- `.nojekyll`: desactiva Jekyll en GitHub Pages para servir carpetas y archivos tal cual.
-- `data/`:
-  - `manabi_impacto_meta.json`, `resumen_cantones.csv`, `resumen_parroquias.csv`, `resumen_manabi.md`
-  - `validacion_t20_gfm_emsr.json`
-  - `manabi_parroquias_web.geojson`, `manabi_inundacion_gfm_web.geojson`, `manabi_inundacion_emsr_web.geojson` (exportados con `atlas.report.export_web_geometries`)
-  - `manabi_exposicion_base.csv` (respaldo si aún no existe corrida de impacto)
-- `fichas/`: 22 fichas cantonales (`ficha_<canton>.png` y `ficha_<canton>.pdf`, 44 archivos).
-- `assets/validacion/fig1_acuerdo_gfm_ems.png`: figura comparativa `T-60` (Milagro y San Vicente).
-- `assets/whatsapp/`: 5 tarjetas verticales (`1080×1920`) con recomendaciones de fuentes oficiales (SNGR, ECU 911, MSP, ARCOTEL, MINTEL y `D-008`).
+- `index.html`, `styles.css`, `app.js`: interfaz adaptable con tema claro/oscuro, selector de provincia (`?prov=manabi`, `?prov=guayas`, `?prov=los_rios`), mapa interactivo Leaflet, tabla ordenable por cantón, visor de fichas, sección de validación, galería de preparación para WhatsApp y metodología.
+- `.nojekyll`: desactiva Jekyll en GitHub Pages para servir archivos y subcarpetas tal cual.
+- `data/`: tablas resumen, metadatos, recurrencia por parroquia y capas GeoJSON simplificadas en `EPSG:4326` para Manabí (en la raíz de `data/`), Guayas (`data/guayas/`) y Los Ríos (`data/los_rios/`), más el archivo de validación técnica `validacion_t20_gfm_emsr.json`.
+  - Capas del mapa: parroquias, extensión máxima acumulada de inundación (Copernicus GFM), **zonas persistentes excluidas** (agua en ≥50 % de las pasadas sensibles; posibles arrozales con riego o humedales) y delineaciones complementarias de Copernicus EMS Rapid Mapping cuando existen (**EMSR939** en San Vicente, Manabí; **EMSR936** en Milagro, Guayas).
+- `fichas/`: 60 fichas cantonales en PNG y PDF (120 archivos):
+  - Manabí (`fichas/`): 22 cantones.
+  - Guayas (`fichas/guayas/`): 25 cantones.
+  - Los Ríos (`fichas/los_rios/`): 13 cantones.
+- `assets/validacion/fig1_acuerdo_gfm_ems.png`: figura comparativa de acuerdo espacial entre Copernicus GFM y EMS.
+- `assets/whatsapp/`: 5 tarjetas verticales (`1080×1920 px`) con recomendaciones de fuentes oficiales (SNGR, ECU 911, MSP, ARCOTEL y MINTEL).
 
 ## Vista previa local
 
-**No abras `index.html` con doble clic (`file://`)**, porque el navegador bloquea la lectura de JSON/CSV/GeoJSON locales. Levanta un servidor desde la raíz del repositorio:
+No abras `index.html` directamente (`file://`), ya que el navegador bloquea la lectura de archivos JSON, CSV y GeoJSON locales. Inicia un servidor estático dentro de esta carpeta:
 
 ```bash
-python3 -m http.server 8000 --directory docs
+python3 -m http.server 8000
 ```
 
 Luego abre `http://localhost:8000` en el navegador.
 
-## Cómo publicar en `https://atlas-inundaciones-ec.github.io/`
+## Fuentes de datos y licencias
 
-> **Recordatorio (`D-001` / `AGENTS.md` §4.2):** publicar solo después de enviar los resultados a la SNGR y contar con el respaldo institucional (`T-03`).
+- **Inundación:** Copernicus Global Flood Monitoring (GFM, Sentinel-1) y Copernicus EMS Rapid Mapping (`EMSR939` y `EMSR936`).
+- **Población:** WorldPop Global2 R2025A 2026 (100 m, *constrained*).
+- **Infraestructura:** OpenStreetMap vía HDX HOTOSM Ecuador (ODbL).
+- **Cultivos anuales:** ESA WorldCover 2021 v200 (clase 40).
+- **Límites administrativos:** INEC vía HDX COD-AB Ecuador.
+- **Licencias:** código del portal bajo licencia MIT; datos elaborados bajo CC-BY 4.0; datos de terceros sujetos a sus licencias originales.
 
-1. Crea la organización gratuita `atlas-inundaciones-ec` en GitHub y dentro crea el repositorio público `atlas-inundaciones-ec.github.io` (manteniendo `JeffersonConza/atlas-inundaciones-elnino-ec` privado).
-2. Clónalo en `C:\Users\jconza\Documents\atlas-inundaciones-ec.github.io` (junto a `PLAN_EL_NINO_EC`) y copia **únicamente el contenido de `docs/`** (incluyendo `.nojekyll`):
-   ```bash
-   cd /mnt/c/Users/jconza/Documents
-   git clone https://github.com/atlas-inundaciones-ec/atlas-inundaciones-ec.github.io.git
-   cp -r /mnt/c/Users/jconza/Documents/PLAN_EL_NINO_EC/docs/. /mnt/c/Users/jconza/Documents/atlas-inundaciones-ec.github.io/
-   cd /mnt/c/Users/jconza/Documents/atlas-inundaciones-ec.github.io
-   git branch -M main
-   git add -A
-   git commit -m "Publicar portal Atlas de inundaciones (corte AAAA-MM-DD)"
-   git.exe push -u origin main
-   ```
-3. En GitHub, entra a **Settings → Pages → Deploy from a branch → `main` / `(root)`** y guarda.
-4. La página quedará disponible en `https://atlas-inundaciones-ec.github.io/`.
-5. Opcional: enlázala desde tu portada `https://jeffersonconza.github.io/`.
+## Limitaciones principales
 
-## Regla de seguridad para datos sintéticos
+- El radar Sentinel-1 subestima la inundación en zonas urbanas densas (agua entre edificios) y fuera de su máscara de sensibilidad.
+- Sentinel-1 no observa a diario: inundaciones breves pueden no quedar registradas.
+- El método no detecta deslizamientos ni incluye cultivos permanentes (cacao, plátano) ni pastos (solo WorldCover clase 40).
+- Se excluyen del impacto las zonas con agua en el 50 % o más de las pasadas sensibles (posibles arrozales con riego o humedales); en zonas arroceras parte del área restante aún puede corresponder a riego.
 
-Si `data/manabi_impacto_meta.json` tiene `"sintetico": true`, la web oculta automáticamente las cifras de impacto y los enlaces a fichas salvo que se abra con `?prueba=1`.
+## Protección frente a datos de prueba
 
-> **Estimación satelital independiente, no es cifra oficial.** Las cifras oficiales de emergencia corresponden a la Secretaría Nacional de Gestión de Riesgos (SNGR).
+Si cualquier archivo `*_impacto_meta.json` declara `"sintetico": true`, la interfaz oculta automáticamente las cifras de impacto y las descargas de fichas (salvo vista previa explícita con `?prueba=1`).

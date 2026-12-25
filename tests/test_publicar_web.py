@@ -10,7 +10,15 @@ from pathlib import Path
 SCRIPT_SRC = Path(__file__).resolve().parent.parent / "scripts" / "publicar_web.sh"
 
 
-def _make_fake_repo(tmp_path: Path, *, sintetico: bool = False) -> tuple[Path, Path]:
+DISCLAIMER = "Estimación satelital independiente, no es cifra oficial."
+
+
+def _make_fake_repo(
+    tmp_path: Path,
+    *,
+    sintetico: bool = False,
+    aviso: str | None = DISCLAIMER,
+) -> tuple[Path, Path]:
     repo = tmp_path / "repo"
     script_dst = repo / "scripts" / "publicar_web.sh"
     script_dst.parent.mkdir(parents=True)
@@ -21,8 +29,11 @@ def _make_fake_repo(tmp_path: Path, *, sintetico: bool = False) -> tuple[Path, P
     (docs / "data").mkdir(parents=True)
     (docs / "index.html").write_text("<!doctype html><title>Atlas</title>", encoding="utf-8")
     (docs / ".nojekyll").write_text("", encoding="utf-8")
+    parts = [f'"sintetico": {"true" if sintetico else "false"}']
+    if aviso is not None:
+        parts.append(f'"aviso": "{aviso}"')
     (docs / "data" / "manabi_impacto_meta.json").write_text(
-        f'{{"sintetico": {"true" if sintetico else "false"}}}',
+        "{" + ", ".join(parts) + "}",
         encoding="utf-8",
     )
     (repo / "sentinel.txt").write_text("no borrar", encoding="utf-8")
@@ -118,3 +129,63 @@ def test_default_dest_uses_atlas_web_dir_env(tmp_path: Path) -> None:
     assert res.returncode == 0, res.stderr
     assert (dest / "index.html").exists()
     assert (dest / ".nojekyll").exists()
+
+
+def test_aborts_on_synthetic_metadata_in_subprovince(tmp_path: Path) -> None:
+    repo, script = _make_fake_repo(tmp_path)
+    guayas_dir = repo / "docs" / "data" / "guayas"
+    guayas_dir.mkdir(parents=True)
+    (guayas_dir / "guayas_impacto_meta.json").write_text(
+        f'{{"sintetico": true, "aviso": "{DISCLAIMER}"}}',
+        encoding="utf-8",
+    )
+    dest = tmp_path / "ejemplo.github.io"
+    (dest / ".git").mkdir(parents=True)
+    keep = dest / "previo.txt"
+    keep.write_text("sin cambios", encoding="utf-8")
+
+    res = subprocess.run(["bash", str(script), str(dest)], cwd=repo, capture_output=True, text=True)
+    assert res.returncode != 0
+    assert "guayas_impacto_meta.json" in res.stderr
+    assert "sintetico" in res.stderr.lower()
+    assert keep.exists()
+    assert not (dest / "index.html").exists()
+
+
+def test_aborts_on_missing_disclaimer_in_any_metadata(tmp_path: Path) -> None:
+    repo, script = _make_fake_repo(tmp_path)
+    los_rios_dir = repo / "docs" / "data" / "los_rios"
+    los_rios_dir.mkdir(parents=True)
+    meta_path = los_rios_dir / "los_rios_impacto_meta.json"
+    dest = tmp_path / "ejemplo.github.io"
+    (dest / ".git").mkdir(parents=True)
+    keep = dest / "previo.txt"
+    keep.write_text("sin cambios", encoding="utf-8")
+
+    # Sin clave "aviso"
+    meta_path.write_text('{"sintetico": false}', encoding="utf-8")
+    res_missing = subprocess.run(["bash", str(script), str(dest)], cwd=repo, capture_output=True, text=True)
+    assert res_missing.returncode != 0
+    assert "los_rios_impacto_meta.json" in res_missing.stderr
+    assert "aviso" in res_missing.stderr.lower()
+    assert keep.exists()
+    assert not (dest / "index.html").exists()
+
+    # Con texto de aviso incorrecto
+    meta_path.write_text('{"sintetico": false, "aviso": "Otro texto"}', encoding="utf-8")
+    res_wrong = subprocess.run(["bash", str(script), str(dest)], cwd=repo, capture_output=True, text=True)
+    assert res_wrong.returncode != 0
+    assert "aviso" in res_wrong.stderr.lower()
+    assert keep.exists()
+
+
+def test_aborts_when_no_impact_metadata_found(tmp_path: Path) -> None:
+    repo, script = _make_fake_repo(tmp_path)
+    (repo / "docs" / "data" / "manabi_impacto_meta.json").unlink()
+    dest = tmp_path / "ejemplo.github.io"
+    (dest / ".git").mkdir(parents=True)
+
+    res = subprocess.run(["bash", str(script), str(dest)], cwd=repo, capture_output=True, text=True)
+    assert res.returncode != 0
+    assert "_impacto_meta.json" in res.stderr
+    assert not (dest / "index.html").exists()
