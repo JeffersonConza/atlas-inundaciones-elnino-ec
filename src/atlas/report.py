@@ -1191,6 +1191,152 @@ def generate_all_canton_cards(
     return generated
 
 
+def _round_coords(obj: Any, precision: int) -> Any:
+    if isinstance(obj, float):
+        return round(obj, precision)
+    if isinstance(obj, list):
+        return [_round_coords(item, precision) for item in obj]
+    return obj
+
+
+def _clean_json_value(value: Any) -> Any:
+    if value is None:
+        return None
+    if isinstance(value, (bool, np.bool_)):
+        return bool(value)
+    if isinstance(value, (int, np.integer)):
+        return int(value)
+    if isinstance(value, (float, np.floating)):
+        fval = float(value)
+        return fval if math.isfinite(fval) else None
+    if isinstance(value, pd.Timestamp):
+        return value.isoformat()
+    if pd.isna(value):
+        return None
+    return value
+
+
+def _write_geojson_clean(
+    gdf: gpd.GeoDataFrame,
+    dest: Path,
+    *,
+    coord_precision: int = 5,
+    prop_decimals: dict[str, int] | None = None,
+) -> Path:
+    raw = json.loads(gdf.to_json(drop_id=True))
+    features: list[dict[str, Any]] = []
+    for feat in raw.get("features", []):
+        geom = feat.get("geometry")
+        if geom is None:
+            continue
+        geom_clean = {
+            "type": geom["type"],
+            "coordinates": _round_coords(geom["coordinates"], coord_precision),
+        }
+        props: dict[str, Any] = {}
+        for k, v in (feat.get("properties") or {}).items():
+            cleaned = _clean_json_value(v)
+            if cleaned is not None and isinstance(cleaned, float) and prop_decimals and k in prop_decimals:
+                cleaned = round(cleaned, prop_decimals[k])
+            props[k] = cleaned
+        features.append({"type": "Feature", "properties": props, "geometry": geom_clean})
+
+    payload = {"type": "FeatureCollection", "features": features}
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_text(
+        json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False),
+        encoding="utf-8",
+    )
+    return dest
+
+
+def export_web_geometries(
+    parroquias_gdf: gpd.GeoDataFrame,
+    output_dir: Path | str,
+    *,
+    flood_gdf: gpd.GeoDataFrame | None = None,
+    emsr_gdf: gpd.GeoDataFrame | None = None,
+    parish_tolerance: float = 0.001,
+    flood_tolerance: float = 0.00025,
+    coord_precision: int = 5,
+) -> dict[str, Path]:
+    """Exporta capas GeoJSON livianas en ``EPSG:4326`` para el mapa web interactivo.
+
+    - ``manabi_parroquias_web.geojson``: 75 parroquias con métricas ``D-009``/``D-011``.
+    - ``manabi_inundacion_gfm_web.geojson``: extensión GFM sin solapar con ``emsr_gdf``.
+    - ``manabi_inundacion_emsr_web.geojson``: capa complementaria EMSR (p. ej. ``EMSR939``).
+    """
+    validate_impact_table(parroquias_gdf)
+    out_dir = Path(output_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    written: dict[str, Path] = {}
+
+    parr = parroquias_gdf.to_crs(config.CRS_STORAGE).copy()
+    parr["geometry"] = parr.geometry.make_valid()
+    if parish_tolerance > 0:
+        parr["geometry"] = parr.geometry.simplify(parish_tolerance, preserve_topology=True)
+    parr = parr.loc[~parr.geometry.is_empty & parr.geometry.notna()].copy()
+    parr["cobertura_baja"] = parr["cobertura_baja"].astype(bool)
+
+    prop_decimals = {
+        "area_km2": 2,
+        "area_inundada_km2": 3,
+        "pct_inundada": 2,
+        "pct_area_observada": 1,
+        "pct_area_sensible": 1,
+        "poblacion_total": 1,
+        "poblacion_expuesta": 1,
+        "pct_poblacion_expuesta": 2,
+        "vias_total_km": 2,
+        "vias_expuestas_km": 2,
+        "cultivos_total_ha": 1,
+        "cultivos_expuestos_ha": 1,
+    }
+    written["parroquias_geojson"] = _write_geojson_clean(
+        parr,
+        out_dir / "manabi_parroquias_web.geojson",
+        coord_precision=coord_precision,
+        prop_decimals=prop_decimals,
+    )
+
+    emsr_clean: gpd.GeoDataFrame | None = None
+    if emsr_gdf is not None and not emsr_gdf.empty:
+        emsr_clean = emsr_gdf.to_crs(config.CRS_STORAGE).copy()
+        emsr_clean["geometry"] = emsr_clean.geometry.make_valid()
+        emsr_clean = emsr_clean.loc[~emsr_clean.geometry.is_empty & emsr_clean.geometry.notna()].copy()
+        keep_cols = [c for c in ("evento", "fuente", "fecha_imagen") if c in emsr_clean.columns]
+        emsr_clean = emsr_clean[[*keep_cols, "geometry"]]
+        written["emsr_geojson"] = _write_geojson_clean(
+            emsr_clean,
+            out_dir / "manabi_inundacion_emsr_web.geojson",
+            coord_precision=coord_precision,
+        )
+
+    if flood_gdf is not None and not flood_gdf.empty:
+        flood_clean = flood_gdf.to_crs(config.CRS_STORAGE).copy()
+        flood_clean["geometry"] = flood_clean.geometry.make_valid()
+        if emsr_clean is not None and not emsr_clean.empty:
+            emsr_union = emsr_clean.geometry.union_all()
+            flood_clean["geometry"] = flood_clean.geometry.difference(emsr_union).make_valid()
+        flood_clean = flood_clean.loc[~flood_clean.geometry.is_empty & flood_clean.geometry.notna()].copy()
+        if flood_tolerance > 0 and not flood_clean.empty:
+            flood_clean["geometry"] = flood_clean.geometry.simplify(flood_tolerance, preserve_topology=True)
+            flood_clean = flood_clean.loc[~flood_clean.geometry.is_empty & flood_clean.geometry.notna()].copy()
+        if not flood_clean.empty:
+            gfm_out = gpd.GeoDataFrame(
+                {"fuente": ["GFM"] * len(flood_clean)},
+                geometry=flood_clean.geometry.values,
+                crs=config.CRS_STORAGE,
+            )
+            written["gfm_geojson"] = _write_geojson_clean(
+                gfm_out,
+                out_dir / "manabi_inundacion_gfm_web.geojson",
+                coord_precision=coord_precision,
+            )
+
+    return written
+
+
 __all__ = [
     "DEFAULT_LIMITATIONS",
     "GPKG_LAYER_EMSR",
@@ -1201,6 +1347,7 @@ __all__ = [
     "SCHEMA_VERSION",
     "ReportMetadata",
     "export_summary_tables",
+    "export_web_geometries",
     "generate_all_canton_cards",
     "load_emsr_layer",
     "load_impact_package",

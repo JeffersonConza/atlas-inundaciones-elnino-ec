@@ -3,8 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Atlas de inundaciones El Niño 2026–27 — Ecuador (Manabí)</title>
-  <meta name="description" content="Estimación satelital independiente de exposición por inundación en Manabí (Ecuador) a partir de Copernicus GFM, WorldPop, OpenStreetMap y ESA WorldCover.">
+  <title>Atlas de inundaciones El Niño 2026–27 — Manabí (Ecuador)</title>
+  <meta name="description" content="Estimación satelital independiente de exposición por inundación en Manabí (Ecuador) a partir de Copernicus GFM, EMSR939, WorldPop, OpenStreetMap y ESA WorldCover.">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
@@ -28,15 +29,27 @@
     </div>
   </div>
 
+  <nav class="section-nav" aria-label="Navegación de secciones">
+    <div class="container nav-inner">
+      <a class="nav-link" href="#resumen">Resumen</a>
+      <a class="nav-link" href="#mapa">Mapa interactivo</a>
+      <a class="nav-link" href="#cantones">Cantones y fichas</a>
+      <a class="nav-link" href="#validacion">Validación</a>
+      <a class="nav-link" href="#guia">Guía WhatsApp</a>
+      <a class="nav-link" href="#metodologia">Metodología</a>
+      <span id="generated-at" class="nav-pill-meta">D-009 v1.0</span>
+    </div>
+  </nav>
+
   <div id="status-banner" class="status-banner hidden" role="status">
     <div class="container" id="status-banner-text"></div>
   </div>
 
   <main class="container">
-    <section aria-labelledby="kpi-heading" class="section">
+    <section id="resumen" aria-labelledby="kpi-heading" class="section">
       <div class="section-head">
         <h2 id="kpi-heading">Resumen provincial</h2>
-        <span id="generated-at" class="meta-pill">Contrato D-009 v1.0</span>
+        <span id="coverage-pill" class="meta-pill">Cobertura sensible GFM</span>
       </div>
       <p id="scope-note" class="scope-note hidden"></p>
       <div class="kpi-grid" id="kpi-grid">
@@ -73,16 +86,82 @@
       </div>
     </section>
 
-    <section aria-labelledby="cantons-heading" class="section">
+    <section id="mapa" aria-labelledby="map-heading" class="section">
       <div class="section-head">
-        <h2 id="cantons-heading">Detalle por cantón</h2>
-        <div class="controls">
+        <h2 id="map-heading">Mapa interactivo de inundación</h2>
+        <div class="toolbar-group">
+          <button type="button" class="btn btn-sm" id="btn-reset-map">Todo Manabí</button>
+          <button type="button" class="btn btn-sm btn-emsr" id="btn-focus-emsr">San Vicente (EMSR939)</button>
+        </div>
+      </div>
+      <p class="section-intro">
+        Explora las 75 parroquias de Manabí con las extensiones acumuladas de Copernicus GFM (azul) y la capa complementaria oficial EMSR939 de San Vicente (rojo). Haz clic en cualquier parroquia para ver sus cifras y abrir su ficha cantonal.
+      </p>
+
+      <div class="map-card">
+        <div class="map-toolbar">
+          <div class="toolbar-group">
+            <label class="toolbar-label" for="map-canton-select">Cantón</label>
+            <select id="map-canton-select" class="select-input" aria-label="Acercar a cantón">
+              <option value="">Todo Manabí</option>
+            </select>
+          </div>
+
+          <div class="toolbar-group">
+            <label class="toolbar-label" for="map-metric-select">Coropleta</label>
+            <select id="map-metric-select" class="select-input" aria-label="Indicador del mapa">
+              <option value="pct_inundada">% área inundada</option>
+              <option value="poblacion_expuesta">Población expuesta</option>
+            </select>
+          </div>
+
+          <div class="toolbar-group">
+            <label class="toolbar-label" for="map-basemap-select">Mapa base</label>
+            <select id="map-basemap-select" class="select-input" aria-label="Seleccionar mapa base">
+              <option value="auto">Claro / Oscuro</option>
+              <option value="satellite">Satélite (Esri)</option>
+              <option value="osm">OpenStreetMap</option>
+            </select>
+          </div>
+
+          <div class="toolbar-group" role="group" aria-label="Capas visibles">
+            <label class="layer-toggle">
+              <input type="checkbox" id="toggle-parr" checked>
+              <span class="swatch swatch-parr"></span> Parroquias
+            </label>
+            <label class="layer-toggle">
+              <input type="checkbox" id="toggle-gfm" checked>
+              <span class="swatch swatch-gfm"></span> GFM radar
+            </label>
+            <label class="layer-toggle">
+              <input type="checkbox" id="toggle-emsr" checked>
+              <span class="swatch swatch-emsr"></span> EMSR939
+            </label>
+          </div>
+        </div>
+
+        <div class="map-stage">
+          <div id="map" role="region" aria-label="Mapa interactivo de Manabí"></div>
+          <div id="map-fallback" class="map-fallback hidden"></div>
+          <div id="map-legend" class="map-legend" aria-hidden="true"></div>
+        </div>
+
+        <div class="map-caption">
+          Geometrías simplificadas para carga rápida en web (<code>EPSG:4326</code>). Las áreas y longitudes oficiales de este análisis se calcularon previamente sobre la malla original en <code>EPSG:32717</code>.
+        </div>
+      </div>
+    </section>
+
+    <section id="cantones" aria-labelledby="cantons-heading" class="section">
+      <div class="section-head">
+        <h2 id="cantons-heading">Detalle por cantón y fichas descargables</h2>
+        <div class="toolbar-group">
           <input type="search" id="canton-search" class="search-input" placeholder="Buscar cantón…" aria-label="Buscar cantón">
         </div>
       </div>
 
       <p id="coverage-note" class="inline-note hidden">
-        <strong>(!)</strong> Cobertura radar sensible menor al 50 % → cifras probablemente subestimadas.
+        <strong>(!)</strong> Cobertura radar sensible menor al 50 % (máscara de exclusión GFM) → cifras probablemente subestimadas.
       </p>
 
       <div class="table-wrap">
@@ -93,17 +172,18 @@
               <th data-sort="n_parroquias" class="num" scope="col">Parr.</th>
               <th data-sort="area_inundada_km2" class="num" scope="col">Inund. (km²)</th>
               <th data-sort="pct_inundada" class="num" scope="col">% inund.</th>
+              <th id="th-sens" data-sort="pct_area_sensible" class="num" scope="col">% sens.</th>
               <th id="th-pop" data-sort="poblacion_expuesta" class="num" scope="col">Pob. exp.</th>
               <th id="th-schools" data-sort="escuelas_expuestas" class="num" scope="col">Esc. exp.</th>
               <th id="th-health" data-sort="salud_expuestos" class="num" scope="col">Salud exp.</th>
               <th id="th-roads" data-sort="vias_expuestas_km" class="num" scope="col">Vías (km)</th>
-              <th id="th-crops" data-sort="cultivos_expuestos_ha" class="num" scope="col">Cult. anuales (ha)</th>
-              <th scope="col">Ficha</th>
+              <th id="th-crops" data-sort="cultivos_expuestos_ha" class="num" scope="col">Cult. (ha)</th>
+              <th scope="col">Ficha / Mapa</th>
             </tr>
           </thead>
           <tbody id="cantons-tbody">
             <tr>
-              <td colspan="10" class="empty-cell">Cargando datos del atlas…</td>
+              <td colspan="11" class="empty-cell">Cargando datos del atlas…</td>
             </tr>
           </tbody>
         </table>
@@ -113,21 +193,90 @@
       </p>
     </section>
 
-    <section aria-labelledby="method-heading" class="section two-col">
+    <section id="validacion" aria-labelledby="val-heading" class="section">
+      <div class="section-head">
+        <h2 id="val-heading">Validación técnica (T-20 / T-60)</h2>
+        <span class="meta-pill">GFM frente a Copernicus EMS</span>
+      </div>
+      <p class="section-intro">
+        Evaluación independiente del método Copernicus GFM frente a delineaciones de Rapid Mapping en Milagro (<code>EMSR936</code>, Guayas) y chequeo cualitativo en San Vicente (<code>EMSR939</code>, Manabí).
+      </p>
+
+      <div class="val-grid">
+        <div class="panel">
+          <h3 style="margin-top:0;">Métricas por área (<code>EPSG:32717</code>)</h3>
+          <div class="table-wrap" style="box-shadow:none; margin-top:0.55rem;">
+            <table>
+              <thead>
+                <tr>
+                  <th>Referencia</th>
+                  <th>Área</th>
+                  <th class="num">Prec.</th>
+                  <th class="num">Exh.</th>
+                  <th class="num">F1</th>
+                  <th class="num">IoU</th>
+                  <th class="num">Sesgo</th>
+                </tr>
+              </thead>
+              <tbody id="val-tbody">
+                <tr>
+                  <td colspan="7" class="empty-cell">Cargando métricas de validación…</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="bullet-cards">
+            <div class="bullet-card">
+              <strong>Alta precisión (0,87–0,89):</strong> lo que GFM marca en llanuras agrícolas casi siempre corresponde a agua real.
+            </div>
+            <div class="bullet-card">
+              <strong>Subestimación (~25–35 %):</strong> en Milagro, el <strong>32 %</strong> del área omitida cae dentro de la máscara de exclusión de GFM; el resto ocurre en bordes o agua somera bajo vegetación.
+            </div>
+            <div class="bullet-card">
+              <strong>Crecidas súbitas urbanas fuera de alcance:</strong> en San Vicente (<code>EMSR939</code>, 8-dic), GFM detectó 0 km² frente a 1,16 km² de PlanetScope (<strong>60 %</strong> en zona excluida). Por eso el atlas integra EMSR como capa complementaria (<code>D-011</code>).
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h3 style="margin-top:0;">Acuerdo espacial GFM vs. EMS</h3>
+          <button type="button" class="fig-button" id="val-fig-btn" aria-label="Ampliar figura de validación">
+            <img src="./assets/validacion/fig1_acuerdo_gfm_ems.png" alt="Figura comparativa de acuerdo espacial entre Copernicus GFM y EMS en Milagro (EMSR936) y San Vicente (EMSR939)" loading="lazy">
+          </button>
+          <p class="fig-caption">
+            Azul: acierto (GFM y EMS) · Naranja: comisión (solo GFM) · Magenta: omisión (solo EMS) · Gris: máscara de exclusión GFM · Rayado: no analizado por EMS. Haz clic para ampliar.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section id="guia" aria-labelledby="guide-heading" class="section">
+      <div class="section-head">
+        <h2 id="guide-heading">Guía visual de preparación para WhatsApp (MVP 4)</h2>
+        <span class="meta-pill">5 tarjetas · 1080×1920 px</span>
+      </div>
+      <p class="section-intro">
+        Material listo para compartir en grupos barriales de la Costa ecuatoriana, elaborado a partir de fuentes oficiales verificadas (SNGR, ECU 911, MSP, ARCOTEL y MINTEL) más 3 recomendaciones generales de seguridad (<code>D-008</code>).
+      </p>
+      <div id="wa-grid" class="wa-grid"></div>
+    </section>
+
+    <section id="metodologia" aria-labelledby="method-heading" class="section two-col">
       <div class="panel">
         <h2 id="method-heading">Metodología y fuentes</h2>
         <p id="methodology-text">
           Extensión máxima acumulada de inundación (Copernicus GFM; excluye el agua permanente según la máscara de referencia de GFM) cruzada con población por fracción de píxel (WorldPop R2025A 2026), infraestructura OpenStreetMap por intersección sin buffer y cultivos anuales (ESA WorldCover 2021, clase 40).
         </p>
         <ul id="sources-list" class="clean-list">
-          <li><strong>Inundación:</strong> Copernicus GFM (Sentinel-1) — pendiente de corrida validada.</li>
+          <li><strong>Inundación:</strong> Copernicus GFM (Sentinel-1) + EMSR939 (San Vicente).</li>
           <li><strong>Población:</strong> WorldPop Global2 R2025A 2026 (100 m, constrained).</li>
-          <li><strong>Infraestructura:</strong> OpenStreetMap vía HDX HOTOSM Ecuador (act. 2026-12-03).</li>
+          <li><strong>Infraestructura:</strong> OpenStreetMap vía HDX HOTOSM Ecuador.</li>
           <li><strong>Cultivos anuales:</strong> ESA WorldCover 2021 (clase 40).</li>
           <li><strong>Límites:</strong> INEC vía HDX COD-AB Ecuador (75 parroquias, 22 cantones).</li>
         </ul>
         <p class="validation-box" id="validation-text">
-          <strong>Validación (MVP 6):</strong> comparación del método GFM frente a Copernicus EMS Rapid Mapping EMSR936 (Milagro, Guayas) y chequeo cualitativo frente a EMSR939 (San Vicente, Manabí) — pendiente de ejecución.
+          <strong>Validación (MVP 6):</strong> comparación del método GFM frente a Copernicus EMS Rapid Mapping EMSR936 (Milagro, Guayas) y chequeo cualitativo frente a EMSR939 (San Vicente, Manabí).
         </p>
       </div>
 
@@ -138,10 +287,11 @@
           <li>Sentinel-1 no pasa a diario: inundaciones breves pueden no quedar registradas.</li>
           <li>Este método no detecta deslizamientos ni movimientos en masa.</li>
           <li>No incluye cultivos permanentes (cacao, plátano) ni pastos (solo WorldCover clase 40).</li>
+          <li>GFM solo detecta agua fuera de su máscara de exclusión (relieve alto sobre el drenaje, vegetación densa, zonas urbanas, sombra de radar): las cifras son un mínimo detectado en llanuras.</li>
         </ul>
-        <h3>Guía visual para WhatsApp (MVP 4)</h3>
-        <p>
-          Cinco tarjetas verticales (1080×1920) con recomendaciones de preparación, kit de emergencia y prevención de estafas basadas en fuentes oficiales (SNGR, ECU 911, MSP, Cruz Roja), disponibles en la carpeta <code>guia-whatsapp/imagenes/</code> del repositorio.
+        <h3>Transparencia y uso responsable</h3>
+        <p style="font-size:0.88rem; color:var(--text-muted); margin:0;">
+          Este portal presenta estimaciones académicas independientes como complemento técnico. Las alertas, evacuaciones y cifras oficiales de emergencia corresponden exclusivamente a la <strong>SNGR</strong> y al <strong>ECU 911</strong>.
         </p>
       </div>
     </section>
@@ -151,14 +301,42 @@
     <div class="container">
       <p>
         <strong>Estimación satelital independiente, no es cifra oficial.</strong>
-        Código bajo licencia MIT · Datos producidos bajo CC-BY 4.0 · Datos de terceros según sus fuentes (Copernicus, ODbL, CC BY-IGO).
+        Código bajo licencia MIT · Datos producidos bajo CC-BY 4.0 · Datos de terceros según sus licencias (Copernicus, WorldPop, OpenStreetMap/ODbL, ESA WorldCover).
       </p>
-      <p class="muted">
-        Repositorio privado hasta completar la validación (decisión D-001). Los resultados se remiten a la SNGR antes de su difusión pública.
+      <p>
+        Repositorio fuente privado hasta revisión previa con la SNGR (<code>D-001</code> / <code>AGENTS.md</code> §4.2).
       </p>
     </div>
   </footer>
 
+  <!-- Visor Lightbox accesible (fichas cantonales, figura T-60 y tarjetas WhatsApp) -->
+  <div id="lightbox-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-backdrop" id="modal-backdrop"></div>
+    <div class="modal-dialog">
+      <div class="modal-head">
+        <div>
+          <h3 id="modal-title" class="modal-title">Vista previa</h3>
+          <p id="modal-subtitle" class="modal-subtitle"></p>
+        </div>
+        <button type="button" class="btn btn-sm" id="modal-close" aria-label="Cerrar visor">Cerrar ✕</button>
+      </div>
+      <div class="modal-body">
+        <img id="modal-image" src="" alt="">
+      </div>
+      <div class="modal-foot">
+        <div class="modal-nav-group">
+          <button type="button" class="btn btn-sm" id="modal-prev">← Anterior</button>
+          <button type="button" class="btn btn-sm" id="modal-next">Siguiente →</button>
+        </div>
+        <div class="modal-dl-group">
+          <a id="modal-dl-png" class="btn btn-sm btn-primary" href="#" download>Descargar PNG</a>
+          <a id="modal-dl-pdf" class="btn btn-sm hidden" href="#" download>Descargar PDF</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <script src="./app.js"></script>
 </body>
 </html>

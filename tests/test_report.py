@@ -371,3 +371,41 @@ def test_render_canton_card_extreme_aspect_ratios(tmp_path: Path) -> None:
             dpi=100,
         )
         assert out.exists() and out.stat().st_size > 5_000
+
+
+def test_export_web_geometries_writes_valid_geojson(tmp_path: Path) -> None:
+    gdf = _sample_impact_gdf()
+    gdf["pct_area_sensible"] = [10.0, 20.0, 60.0]
+    flood_gdf = gpd.GeoDataFrame(
+        {"fuente": ["GFM + EMSR939"]},
+        geometry=[box(-80.48, -1.07, -80.42, -1.02)],
+        crs=config.CRS_STORAGE,
+    )
+    emsr_gdf = gpd.GeoDataFrame(
+        {"evento": ["EMSR939"], "fuente": ["Copernicus EMS"], "fecha_imagen": ["2026-12-08"]},
+        geometry=[box(-80.44, -1.07, -80.42, -1.02)],
+        crs=config.CRS_STORAGE,
+    )
+
+    out = report.export_web_geometries(gdf, tmp_path, flood_gdf=flood_gdf, emsr_gdf=emsr_gdf)
+    assert set(out) == {"parroquias_geojson", "gfm_geojson", "emsr_geojson"}
+
+    def _reject_const(token: str) -> None:
+        raise ValueError(f"JSON contiene constante inválida: {token}")
+
+    parr_doc = json.loads(out["parroquias_geojson"].read_text(encoding="utf-8"), parse_constant=_reject_const)
+    assert parr_doc["type"] == "FeatureCollection"
+    assert len(parr_doc["features"]) == 3
+    assert parr_doc["features"][0]["properties"]["pct_area_sensible"] == 10.0
+    # Denominador 0 en Manta debe serializarse como null, no NaN
+    assert parr_doc["features"][2]["properties"]["pct_poblacion_expuesta"] is None
+
+    emsr_doc = json.loads(out["emsr_geojson"].read_text(encoding="utf-8"), parse_constant=_reject_const)
+    assert len(emsr_doc["features"]) == 1
+    assert emsr_doc["features"][0]["properties"]["evento"] == "EMSR939"
+
+    gfm_doc = json.loads(out["gfm_geojson"].read_text(encoding="utf-8"), parse_constant=_reject_const)
+    assert len(gfm_doc["features"]) == 1
+    gfm_geom = gpd.read_file(out["gfm_geojson"]).geometry.union_all()
+    emsr_geom = gpd.read_file(out["emsr_geojson"]).geometry.union_all()
+    assert gfm_geom.intersection(emsr_geom).area < 1e-8
