@@ -3,7 +3,7 @@
 Carpeta estática **autocontenida** (HTML, CSS y JS sin paso de compilación) pensada para:
 
 1. **Revisar en local** mientras el repositorio principal `atlas-inundaciones-elnino-ec` permanece privado (`D-001`).
-2. **Publicarse en un repositorio separado de GitHub Pages** (p. ej. `JeffersonConza/atlas-inundaciones-ec`) una vez completado el envío previo a la SNGR (`AGENTS.md` §4.2).
+2. **Publicarse en una Organización independiente de GitHub Pages** (`https://github.com/atlas-inundaciones-ec/atlas-inundaciones-ec.github.io` → `https://atlas-inundaciones-ec.github.io/`) una vez completado el envío previo a la SNGR (`AGENTS.md` §4.2).
 
 ## Contenido
 
@@ -28,22 +28,24 @@ python3 -m http.server 8000 --directory docs
 
 Luego abre `http://localhost:8000` en el navegador.
 
-## Cómo publicar en un repositorio independiente de GitHub Pages
+## Cómo publicar en `https://atlas-inundaciones-ec.github.io/`
 
 > **Recordatorio (`D-001` / `AGENTS.md` §4.2):** publicar solo después de enviar los resultados a la SNGR y contar con el respaldo institucional (`T-03`).
 
-1. Crea un repositorio nuevo vacío en GitHub llamado, por ejemplo, `atlas-inundaciones-ec` (manteniendo `atlas-inundaciones-elnino-ec` privado).
-2. Copia **únicamente el contenido de `docs/`** a ese repositorio (o usa una copia limpia fuera del proyecto):
+1. Crea la organización gratuita `atlas-inundaciones-ec` en GitHub y dentro crea el repositorio público `atlas-inundaciones-ec.github.io` (manteniendo `JeffersonConza/atlas-inundaciones-elnino-ec` privado).
+2. Clónalo en `C:\Users\jconza\Documents\atlas-inundaciones-ec.github.io` (junto a `PLAN_EL_NINO_EC`) y copia **únicamente el contenido de `docs/`** (incluyendo `.nojekyll`):
    ```bash
-   git clone https://github.com/JeffersonConza/atlas-inundaciones-ec.git
-   cp -r docs/. atlas-inundaciones-ec/
-   cd atlas-inundaciones-ec
-   git add .
-   git commit -m "Publicar portal Atlas de inundaciones Manabí (corte AAAA-MM-DD)"
-   git push origin main
+   cd /mnt/c/Users/jconza/Documents
+   git clone https://github.com/atlas-inundaciones-ec/atlas-inundaciones-ec.github.io.git
+   cp -r /mnt/c/Users/jconza/Documents/PLAN_EL_NINO_EC/docs/. /mnt/c/Users/jconza/Documents/atlas-inundaciones-ec.github.io/
+   cd /mnt/c/Users/jconza/Documents/atlas-inundaciones-ec.github.io
+   git branch -M main
+   git add -A
+   git commit -m "Publicar portal Atlas de inundaciones (corte AAAA-MM-DD)"
+   git.exe push -u origin main
    ```
 3. En GitHub, entra a **Settings → Pages → Deploy from a branch → `main` / `(root)`** y guarda.
-4. La página quedará disponible en `https://jeffersonconza.github.io/atlas-inundaciones-ec/`.
+4. La página quedará disponible en `https://atlas-inundaciones-ec.github.io/`.
 5. Opcional: enlázala desde tu portada `https://jeffersonconza.github.io/`.
 
 ## Regla de seguridad para datos sintéticos
