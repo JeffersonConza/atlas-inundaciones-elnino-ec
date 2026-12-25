@@ -54,6 +54,17 @@ EMSR_COMPLEMENTARIOS: dict[str, list[dict[str, str]]] = {
 PROV = config.DEFAULT_PROVINCIA
 VALIDATION_FILE = "validacion_t20_gfm_emsr.json"
 ETIQUETA_ALCANCE = "Mínimo detectado por radar en llanuras (+ EMSR complementario)"
+ETIQUETA_ALCANCE_SIN_EMSR = "Mínimo detectado por radar en llanuras"
+
+
+def split_persistent(stack: gfm.GfmStack, inside: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Separa la extensión máxima en (inundación para el impacto, zonas persistentes excluidas).
+
+    Persistente = clase 3 de ``D-004`` (agua en ≥50 % de las pasadas sensibles): se comporta como
+    arrozal con riego o humedal, no como inundación episódica (decisión del usuario, ``D-013``).
+    """
+    persistent = (recurrence.classify(stack.flood_days, stack.sens_days) == 3) & inside
+    return stack.max_extent & inside & ~persistent, persistent
 
 
 @dataclass
@@ -201,7 +212,13 @@ def run_impact(end: date, *, refresh_stack: bool = True, progress: bool = False,
         [(g, 1) for g in parr.to_crs(stack.crs).geometry], out_shape=stack.flood_days.shape,
         transform=stack.transform, dtype="uint8",
     ).astype(bool)
-    flood_gfm = gfm.mask_to_polygons(stack.max_extent & inside, stack.transform, stack.crs).assign(fuente="GFM")
+    flood_mask, persistent_mask = split_persistent(stack, inside)
+    persistent_km2 = float(persistent_mask.sum()) * gfm.PIXEL_SIZE**2 / 1e6
+    persistentes = gfm.mask_to_polygons(persistent_mask, stack.transform, stack.crs).to_crs(config.CRS_STORAGE)
+    persistentes = persistentes[["geometry"]].assign(clase="persistente (posible arrozal/humedal)")
+    del persistent_mask
+    flood_gfm = gfm.mask_to_polygons(flood_mask, stack.transform, stack.crs).assign(fuente="GFM")
+    del flood_mask
     emsr = emsr_complementary_layer(prov)
     flood_all = pd.concat([flood_gfm[["fuente", "geometry"]], emsr[["fuente", "geometry"]]], ignore_index=True)
 
@@ -241,7 +258,10 @@ def run_impact(end: date, *, refresh_stack: bool = True, progress: bool = False,
         "nota_validacion": validation_note(out_dir / VALIDATION_FILE),
         "aviso": config.DISCLAIMER,
         "sintetico": False,
-        "etiqueta_alcance": ETIQUETA_ALCANCE,
+        "etiqueta_alcance": ETIQUETA_ALCANCE if specs else ETIQUETA_ALCANCE_SIN_EMSR,
+        "criterio_persistentes": "Excluidas del impacto las zonas con agua en ≥50 % de las pasadas sensibles "
+                                 "(clase persistente de D-004; posibles arrozales o humedales, D-013)",
+        "zonas_persistentes_excluidas_km2": round(persistent_km2, 2),
         "criterio_cobertura": "cobertura_baja = pct_area_sensible < 50 % (D-011)",
         "pct_area_sensible_provincia": round(pct_sens, 1),
         "nota_cobertura": (
@@ -252,11 +272,11 @@ def run_impact(end: date, *, refresh_stack: bool = True, progress: bool = False,
             "inundación EMSR se suman como capa complementaria (capa inundacion_emsr). Detalle por parroquia "
             f"en {prov}_gfm_cobertura.csv."
         ),
-        "capas_gpkg": [impact.LAYER_PARROQUIAS, impact.LAYER_FLOOD, impact.LAYER_EMSR],
-        "limitaciones": impact.LIMITACIONES + [impact.LIMITACION_SENSIBLE],
+        "capas_gpkg": [impact.LAYER_PARROQUIAS, impact.LAYER_FLOOD, impact.LAYER_EMSR, impact.LAYER_PERSISTENTES],
+        "limitaciones": impact.LIMITACIONES + [impact.LIMITACION_SENSIBLE, impact.LIMITACION_PERSISTENTE],
     }
     return impact.write_package(table, flood_layer, meta, out_dir, prefix=f"{prov}_impacto",
-                                extra_layers={impact.LAYER_EMSR: emsr})
+                                extra_layers={impact.LAYER_EMSR: emsr, impact.LAYER_PERSISTENTES: persistentes})
 
 
 def run_recurrence(end: date, *, refresh_stack: bool = False, out_dir: Path | None = None,

@@ -53,6 +53,12 @@ LIMITACION_SENSIBLE = (
     "GFM solo detecta agua fuera de su máscara de exclusión (relieve alto sobre el drenaje, "
     "vegetación densa, zonas urbanas, sombra de radar): las cifras son un mínimo detectado en llanuras."
 )
+LIMITACION_PERSISTENTE = (
+    "Se excluyen del impacto las zonas con agua en el 50 % o más de las pasadas (posibles arrozales con "
+    "riego o humedales, capa zonas_persistentes); en zonas arroceras parte del área restante aún puede "
+    "ser riego y no inundación."
+)
+LAYER_PERSISTENTES = "zonas_persistentes"
 INT_COLUMNS = ["n_observaciones", "escuelas_total", "escuelas_expuestas", "salud_total", "salud_expuestos"]
 
 

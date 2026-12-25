@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import numpy as np
+
 import json
 
 import geopandas as gpd
@@ -212,3 +214,14 @@ def test_any_figures_changed_with_directory(tmp_path):
 def test_exposure_cache_kwargs():
     assert pipeline._exposure_kwargs("manabi") == {}
     assert pipeline._exposure_kwargs("guayas") == {"cache_tag": "guayas"}
+
+
+def test_split_persistent_excludes_paddy_like_pixels():
+    from types import SimpleNamespace
+    flood = np.array([[0, 1, 6, 2]], dtype="uint16")   # días inundados
+    sens = np.array([[12, 12, 12, 12]], dtype="uint16")  # días sensibles
+    stack = SimpleNamespace(flood_days=flood, sens_days=sens, max_extent=flood > 0)
+    inside = np.array([[True, True, True, False]])
+    impacto, persist = pipeline.split_persistent(stack, inside)
+    assert impacto.tolist() == [[False, True, False, False]]  # 6/12 = 50 % → persistente; col 3 fuera
+    assert persist.tolist() == [[False, False, True, False]]
