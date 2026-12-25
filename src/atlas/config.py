@@ -23,6 +23,23 @@ PROVINCE_NAME = "Manabí"
 PROVINCE_INEC_CODE = "EC13"  # adm1_srcid en los límites INEC (HDX COD-AB)
 START_DATE = date(2026, 8, 29)  # inicio de la alerta por El Niño
 
+# Provincias del atlas (D-013): clave corta → código INEC (adm1_srcid) y nombre.
+# La clave se usa como prefijo de archivos (``<clave>_impacto_parroquias.csv``).
+PROVINCIAS: dict[str, dict[str, str]] = {
+    "manabi": {"codigo": "EC13", "nombre": "Manabí"},
+    "guayas": {"codigo": "EC09", "nombre": "Guayas"},
+    "los_rios": {"codigo": "EC12", "nombre": "Los Ríos"},
+}
+DEFAULT_PROVINCIA = "manabi"
+
+
+def provincia(clave: str) -> dict[str, str]:
+    """Datos de una provincia del atlas; error claro si la clave no existe."""
+    try:
+        return PROVINCIAS[clave]
+    except KeyError:
+        raise ValueError(f"Provincia desconocida {clave!r}; opciones: {', '.join(PROVINCIAS)}") from None
+
 # --- Sistemas de referencia (DECISIONS.md D-005) ----------------------------
 CRS_STORAGE = "EPSG:4326"
 CRS_METRIC = "EPSG:32717"  # UTM 17S: áreas y longitudes
