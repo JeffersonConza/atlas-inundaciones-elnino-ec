@@ -18,6 +18,8 @@ from __future__ import annotations
 import json
 import math
 import re
+import shutil
+import tempfile
 import textwrap
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
@@ -36,6 +38,69 @@ import pyogrio
 from matplotlib.gridspec import GridSpec
 
 from atlas import config
+
+# --- Identidad visual D-015 (Costa al atardecer) ---
+_FONT_DIR = Path(__file__).resolve().parent / "fonts"
+
+
+def _register_fonts() -> tuple[str, str]:
+    """Registra Fraunces y Atkinson Hyperlegible (OFL) si están; si no, cae a DejaVu Sans."""
+    title, body = "DejaVu Sans", "DejaVu Sans"
+    try:
+        from matplotlib import font_manager
+
+        # matplotlib relee el archivo de la fuente en cada texto: copiarlo a un disco local evita
+        # que sea muy lento cuando el repositorio vive en un disco de red o de Windows (WSL /mnt/c).
+        local_dir = Path(tempfile.gettempdir()) / "atlas-fonts"
+        local_dir.mkdir(exist_ok=True)
+        names = set()
+        for ttf in sorted(_FONT_DIR.glob("*.ttf")):
+            local = local_dir / ttf.name
+            if not local.exists() or local.stat().st_size != ttf.stat().st_size:
+                shutil.copyfile(ttf, local)
+            font_manager.fontManager.addfont(str(local))
+            names.add(font_manager.FontProperties(fname=str(local)).get_name())
+        if "Fraunces" in names:
+            title = "Fraunces"
+        if "Atkinson Hyperlegible" in names:
+            body = "Atkinson Hyperlegible"
+    except Exception:  # pragma: no cover - fuentes opcionales
+        pass
+    return title, body
+
+
+TITLE_FONT, BODY_FONT = _register_fonts()
+
+
+def _font_width_factor(family: str) -> float:
+    """Ancho de un texto en ``family`` relativo a DejaVu Sans (para ajustar el corte de líneas)."""
+    try:
+        fig = plt.figure(dpi=72)
+        renderer = fig.canvas.get_renderer()
+        sample = "Limitaciones: El radar subestima la inundación en zonas urbanas densas (agua entre edificios)."
+        base = fig.text(0, 0, sample, fontsize=10, family="DejaVu Sans").get_window_extent(renderer).width
+        width = fig.text(0, 0, sample, fontsize=10, family=family).get_window_extent(renderer).width
+        plt.close(fig)
+        return min(1.0, width / base)
+    except Exception:  # pragma: no cover
+        return 1.0
+
+
+_BODY_WIDTH_FACTOR = _font_width_factor(BODY_FONT)
+
+_INTERNAL_REF_RE = re.compile(r"\s*\b(?:de\s+|según\s+)?(?:D|T)-\d{2,3}\b")
+
+
+def plain_text(text: str | None) -> str:
+    """Quita referencias internas (``D-0xx``, ``T-xx``, ``MVP n``) de textos públicos."""
+    if not text:
+        return ""
+    out = _INTERNAL_REF_RE.sub("", str(text))
+    out = re.sub(r"\s*\bMVP\s?\d+\b", "", out)
+    out = re.sub(r"\(\s*[;,]\s*", "(", out)
+    out = re.sub(r"\s*[;,]\s*\)", ")", out)
+    out = re.sub(r"\s*\(\s*\)", "", out)
+    return re.sub(r"\s{2,}", " ", out).strip()
 
 SCHEMA_VERSION = "1.0"
 GPKG_LAYER_PARROQUIAS = "parroquias"
@@ -414,14 +479,14 @@ def _build_canton_recurrence_note(
     pop_rec = float(pd.to_numeric(sub.get("poblacion_zona_recurrente", 0.0), errors="coerce").fillna(0.0).sum())
     if rec_km2 <= 0.0 and pers_km2 <= 0.0:
         return (
-            "Recurrencia GFM (D-004, ≥2 pasadas): 0,0 km² — sin zonas recurrentes ni "
-            "persistentes detectadas (≥10 pasadas sensibles)."
+            "Zonas que se inundan una y otra vez (agua en 2 o más pasadas): 0,0 km² — "
+            "no se detectaron zonas recurrentes ni con agua casi permanente."
         )
-    parts = [f"Recurrencia GFM (D-004, ≥2 pasadas): {_fmt_num(rec_km2, 1)} km²"]
+    parts = [f"Se inunda una y otra vez (agua en 2 o más pasadas): {_fmt_num(rec_km2, 1)} km²"]
     if pop_rec >= 1.0:
         parts[-1] += f" (~{_fmt_int(pop_rec)} hab.)"
     if pers_km2 > 0.0:
-        parts.append(f"Persistente excluida: {_fmt_num(pers_km2, 1)} km²")
+        parts.append(f"Agua casi permanente, no contada: {_fmt_num(pers_km2, 1)} km²")
     sub["_rec"] = pd.to_numeric(sub.get("area_recurrente_km2", 0.0), errors="coerce").fillna(0.0)
     top = sub.loc[sub["_rec"] > 0.05].sort_values("_rec", ascending=False).head(3)
     if not top.empty:
@@ -778,7 +843,16 @@ def _slugify(name: str) -> str:
     return cleaned.strip("_")
 
 
-def render_canton_card(
+def render_canton_card(*args: Any, **kwargs: Any) -> Path:
+    """Genera una ficha de 1 página (PNG o PDF) para un cantón según ``D-009``.
+
+    Usa la identidad visual ``D-015`` (Atkinson Hyperlegible en el texto, Fraunces en títulos).
+    """
+    with plt.rc_context({"font.family": [BODY_FONT, "DejaVu Sans"], "pdf.fonttype": 42}):
+        return _render_canton_card(*args, **kwargs)
+
+
+def _render_canton_card(
     canton_name: str,
     impact_gdf: gpd.GeoDataFrame,
     metadata: ReportMetadata,
@@ -810,37 +884,43 @@ def render_canton_card(
     rec_note = _build_canton_recurrence_note(canton_gdf, recurrence_df)
 
     # --- Preparar bloques del pie antes de la rejilla para altura dinámica (T-84) ---
-    fig = plt.figure(figsize=(11.69, 8.27), dpi=dpi, facecolor="#ffffff")
-    fig_h_pt = fig.get_figheight() * 72.0
+    fig = plt.figure(figsize=(11.69, 8.27), dpi=dpi, facecolor="#FFFDF8")
     sources_line = textwrap.fill(
         f"Fuentes ({metadata.fecha_corte}): {_format_sources_line(metadata)}",
-        width=208,
+        width=int(208 / _BODY_WIDTH_FACTOR),
     )
-    method_line = textwrap.fill(f"Metodología: {metadata.metodologia}", width=206)
-    lim_text = textwrap.fill("Limitaciones: " + " · ".join(metadata.limitaciones), width=208)
-    val_note = metadata.nota_validacion or "Validación GFM vs. EMSR936 (Milagro) pendiente de ejecución (T-13 / T-20)."
+    method_line = textwrap.fill(f"Metodología: {plain_text(metadata.metodologia)}", width=int(206 / _BODY_WIDTH_FACTOR))
+    lim_text = textwrap.fill(
+        "Limitaciones: " + " · ".join(plain_text(x) for x in metadata.limitaciones), width=int(208 / _BODY_WIDTH_FACTOR)
+    )
+    val_note = plain_text(metadata.nota_validacion) or "Validación GFM vs. EMSR936 (Milagro) pendiente."
     cov_note = f" · {_coverage_note_text(metadata, canton_gdf)}" if has_low_cov else ""
     val_text = textwrap.fill(
-        f"Validación: {val_note}{cov_note} · D-009 v{metadata.version_esquema} · Generado: {metadata.generado_el}",
-        width=212,
+        f"Validación: {val_note}{cov_note} · Generado: {metadata.generado_el} · Proyecto estudiantil independiente",
+        width=int(212 / _BODY_WIDTH_FACTOR),
     )
     footer_blocks = [
-        (sources_line, 5.25, "#334155", "bold"),
-        (method_line, 5.2, "#475569", "normal"),
-        (lim_text, 5.1, "#475569", "normal"),
-        (val_text, 4.95, "#64748b", "normal"),
+        (sources_line, 5.25, "#4A3F37", "bold"),
+        (method_line, 5.2, "#6B5D52", "normal"),
+        (lim_text, 5.1, "#6B5D52", "normal"),
+        (val_text, 4.95, "#8C7E70", "normal"),
     ]
     footer_top_pad = 0.008
     footer_bottom_pad = 0.011
     footer_block_gap = 0.0040
     footer_linespacing = 1.18
-    needed_footer_h = footer_top_pad + footer_bottom_pad
-    for idx_b, (block, fsize, _, _) in enumerate(footer_blocks):
-        n_lines = block.count("\n") + 1
-        needed_footer_h += n_lines * (fsize * footer_linespacing / fig_h_pt)
-        if idx_b < len(footer_blocks) - 1:
-            needed_footer_h += footer_block_gap
-    footer_h = max(0.148, min(needed_footer_h, 0.22))
+    # Alto real de cada bloque con la fuente en uso (evita que se monten al cambiar de tipografía)
+    renderer = fig.canvas.get_renderer()
+    fig_h_px = fig.get_figheight() * fig.dpi
+    block_heights = []
+    for block, fsize, _, fweight in footer_blocks:
+        probe = fig.text(0, 0, block, fontsize=fsize, fontweight=fweight, linespacing=footer_linespacing)
+        block_heights.append(probe.get_window_extent(renderer).height / fig_h_px)
+        probe.remove()
+    needed_footer_h = (
+        footer_top_pad + footer_bottom_pad + sum(block_heights) + footer_block_gap * (len(footer_blocks) - 1)
+    )
+    footer_h = max(0.148, min(needed_footer_h, 0.24))
 
     # --- Rejilla A4 horizontal (11.69 x 8.27 in) ---
     gs = GridSpec(
@@ -857,8 +937,8 @@ def render_canton_card(
     )
 
     # --- Cabecera ---
-    header_color = "#0f172a"
-    accent_color = "#0284c7"
+    header_color = "#123F4A"
+    accent_color = "#1F6F8B"
     fig.patches.append(
         mpatches.Rectangle(
             (0.0, 0.905), 1.0, 0.095, transform=fig.transFigure, facecolor=header_color, edgecolor="none", zorder=1
@@ -868,27 +948,28 @@ def render_canton_card(
         0.045,
         0.962,
         f"Cantón {canton_label} — {metadata.provincia}",
-        color="#ffffff",
-        fontsize=18,
-        fontweight="bold",
+        color="#FFFDF8",
+        fontsize=19,
+        fontweight="semibold",
+        fontfamily=TITLE_FONT,
         va="center",
     )
     n_parr_c = int(canton_summary["n_parroquias"])
     parr_word = "parroquia" if n_parr_c == 1 else "parroquias"
-    scope_suffix = f"   ·   {metadata.etiqueta_alcance}" if metadata.etiqueta_alcance else ""
+    scope_suffix = f"   ·   {plain_text(metadata.etiqueta_alcance)}" if metadata.etiqueta_alcance else ""
     fig.text(
         0.045,
         0.928,
         f"Periodo: {metadata.fecha_inicio} → {metadata.fecha_corte}   ·   "
         f"{n_parr_c} {parr_word}{scope_suffix}",
-        color="#cbd5e1",
+        color="#D9CDB8",
         fontsize=8.6,
         va="center",
     )
 
     # Banda de aviso obligatorio
-    banner_bg = "#fee2e2" if metadata.sintetico else "#fef3c7"
-    banner_fg = "#991b1b" if metadata.sintetico else "#92400e"
+    banner_bg = "#F6DEDA" if metadata.sintetico else "#FCEBC0"
+    banner_fg = "#7A231B" if metadata.sintetico else "#6E4206"
     banner_text = metadata.aviso
     if metadata.sintetico:
         banner_text += "  |  DATOS DE PRUEBA (SINTÉTICOS) — NO PUBLICABLE"
@@ -918,40 +999,40 @@ def render_canton_card(
 
     kpis = [
         (
-            "ÁREA INUNDADA",
+            "ÁREA BAJO EL AGUA",
             f"{_fmt_num(canton_summary['area_inundada_km2'])} km²",
             f"{_fmt_pct(canton_summary['pct_inundada'])} del cantón",
-            "#0369a1",
+            "#A8432B",
         ),
         (
-            "POBLACIÓN EXPUESTA",
+            "PERSONAS EN LA ZONA",
             _fmt_int(canton_summary["poblacion_expuesta"]),
             f"{_fmt_pct(canton_summary['pct_poblacion_expuesta'])} de {_fmt_int(canton_summary['poblacion_total'])}",
-            "#b45309",
+            "#1F6F8B",
         ),
         (
-            "ESCUELAS (OSM)",
+            "ESCUELAS",
             f"{int(canton_summary['escuelas_expuestas'])}",
             f"de {int(canton_summary['escuelas_total'])} registradas",
-            "#0f766e",
+            "#3F6B4E",
         ),
         (
-            "SALUD (OSM)",
+            "CENTROS DE SALUD",
             f"{int(canton_summary['salud_expuestos'])}",
             f"de {int(canton_summary['salud_total'])} registrados",
-            "#be123c",
+            "#C98A1B",
         ),
         (
-            "VÍAS EN INUNDACIÓN",
+            "VÍAS CON AGUA",
             f"{_fmt_num(canton_summary['vias_expuestas_km'])} km",
             f"de {_fmt_num(canton_summary['vias_total_km'])} km (OSM)",
-            "#4338ca",
+            "#123F4A",
         ),
         (
             "CULTIVOS ANUALES",
             f"{_fmt_num(canton_summary['cultivos_expuestos_ha'])} ha",
             f"de {_fmt_num(canton_summary['cultivos_total_ha'])} ha (WorldCover c. 40)",
-            "#15803d",
+            "#8A9A2B",
         ),
     ]
 
@@ -963,35 +1044,35 @@ def render_canton_card(
             width,
             0.80,
             boxstyle="round,pad=0.0,rounding_size=0.04",
-            facecolor="#f8fafc",
-            edgecolor="#e2e8f0",
+            facecolor="#F7F0E3",
+            edgecolor="#E3D5BF",
             linewidth=1.0,
         )
         ax_kpi.add_patch(card)
         stripe = mpatches.Rectangle((x0, 0.85), width, 0.055, facecolor=color, edgecolor="none")
         ax_kpi.add_patch(stripe)
-        ax_kpi.text(x0 + width / 2, 0.71, label, fontsize=6.8, fontweight="bold", color="#475569", ha="center", va="center")
-        ax_kpi.text(x0 + width / 2, 0.45, big, fontsize=13.5, fontweight="bold", color="#0f172a", ha="center", va="center")
-        ax_kpi.text(x0 + width / 2, 0.22, sub, fontsize=6.4, color="#64748b", ha="center", va="center")
+        ax_kpi.text(x0 + width / 2, 0.71, label, fontsize=6.8, fontweight="bold", color="#6B5D52", ha="center", va="center")
+        ax_kpi.text(x0 + width / 2, 0.45, big, fontsize=14, fontweight="semibold", color="#2A2320", ha="center", va="center", fontfamily=TITLE_FONT)
+        ax_kpi.text(x0 + width / 2, 0.22, sub, fontsize=6.4, color="#8C7E70", ha="center", va="center")
 
     # --- Mapa del cantón (columna izquierda, filas 1 y 2) ---
     ax_map = fig.add_subplot(gs[1:, 0])
-    ax_map.set_facecolor("#f1f5f9")
+    ax_map.set_facecolor("#FFFDF8")
 
     pct_vals = canton_gdf["pct_inundada"].astype(float).fillna(0.0)
     vmax = max(float(pct_vals.max()), 5.0)
     norm = mcolors.Normalize(vmin=0.0, vmax=vmax)
     # Escala neutra recortada (sin llegar a negro) para distinguir bordes, etiquetas e inundación azul
-    cmap = mcolors.ListedColormap(plt.get_cmap("Greys")(np.linspace(0.08, 0.70, 256)))
+    cmap = mcolors.LinearSegmentedColormap.from_list("arena", ["#F7F0E3", "#C9B99F", "#8C7E70"])
 
     canton_gdf.plot(
         ax=ax_map,
         column="pct_inundada",
         cmap=cmap,
         norm=norm,
-        edgecolor="#475569",
+        edgecolor="#6B5D52",
         linewidth=0.75,
-        missing_kwds={"color": "#e2e8f0", "edgecolor": "#64748b", "label": "Sin dato"},
+        missing_kwds={"color": "#E3D5BF", "edgecolor": "#8C7E70", "label": "Sin dato"},
         zorder=2,
     )
 
@@ -1001,7 +1082,7 @@ def render_canton_card(
         low_gdf.plot(
             ax=ax_map,
             facecolor="none",
-            edgecolor="#d97706" if uses_sens else "#b45309",
+            edgecolor="#C98A1B" if uses_sens else "#9A5B12",
             linewidth=0.55 if uses_sens else 1.1,
             alpha=0.48 if uses_sens else 1.0,
             hatch="//" if uses_sens else "///",
@@ -1015,8 +1096,8 @@ def render_canton_card(
     if has_persistent_in_canton:
         persistent_clip.plot(
             ax=ax_map,
-            facecolor="#84cc16",
-            edgecolor="#3f6212",
+            facecolor="#8A9A2B",
+            edgecolor="#5A6619",
             linewidth=0.45,
             alpha=0.50,
             hatch="\\\\",
@@ -1027,8 +1108,8 @@ def render_canton_card(
     if flood_clip is not None:
         flood_clip.plot(
             ax=ax_map,
-            facecolor="#0284c7",
-            edgecolor="#082f49",
+            facecolor="#1F6F8B",
+            edgecolor="#0E3D4D",
             linewidth=0.65,
             alpha=0.72,
             zorder=4,
@@ -1039,8 +1120,8 @@ def render_canton_card(
     if has_emsr_in_canton:
         emsr_clip.plot(
             ax=ax_map,
-            facecolor="#dc2626",
-            edgecolor="#7f1d1d",
+            facecolor="#B83227",
+            edgecolor="#6E1D17",
             linewidth=0.85,
             alpha=0.82,
             zorder=4.5,
@@ -1057,7 +1138,7 @@ def render_canton_card(
     ax_map.set_xticks([])
     ax_map.set_yticks([])
     for spine in ax_map.spines.values():
-        spine.set_edgecolor("#cbd5e1")
+        spine.set_edgecolor("#D9CDB8")
         spine.set_linewidth(0.8)
 
     # Etiquetas para hasta 10 parroquias más relevantes (por área o inundación)
@@ -1087,7 +1168,7 @@ def render_canton_card(
     )
 
     for (_, row), (lx, ly), txt in zip(label_rows, placed_pts, label_texts):
-        text_color = "#ffffff" if (row["pct_inundada"] > vmax * 0.65) else "#0f172a"
+        text_color = "#FFFDF8" if (row["pct_inundada"] > vmax * 0.65) else "#2A2320"
         ax_map.text(
             lx,
             ly,
@@ -1100,8 +1181,8 @@ def render_canton_card(
             zorder=5,
             bbox={
                 "boxstyle": "round,pad=0.14",
-                "facecolor": "#0f172a" if text_color == "#ffffff" else "#ffffff",
-                "alpha": 0.45 if text_color == "#ffffff" else 0.72,
+                "facecolor": "#2A2320" if text_color == "#FFFDF8" else "#FFFDF8",
+                "alpha": 0.45 if text_color == "#FFFDF8" else 0.72,
                 "edgecolor": "none",
             },
         )
@@ -1109,27 +1190,27 @@ def render_canton_card(
     legend_handles = []
     if flood_gdf is not None and not flood_gdf.empty:
         legend_handles.append(
-            mpatches.Patch(facecolor="#0284c7", edgecolor="#082f49", alpha=0.72, label="Extensión inundada máx.")
+            mpatches.Patch(facecolor="#1F6F8B", edgecolor="#0E3D4D", alpha=0.72, label="Agua vista por radar (máx.)")
         )
     if has_emsr_in_canton:
         legend_handles.append(
-            mpatches.Patch(facecolor="#dc2626", edgecolor="#7f1d1d", alpha=0.82, label="EMSR complementario")
+            mpatches.Patch(facecolor="#B83227", edgecolor="#6E1D17", alpha=0.82, label="EMSR complementario")
         )
     if has_persistent_in_canton:
         legend_handles.append(
             mpatches.Patch(
-                facecolor="#84cc16",
-                edgecolor="#3f6212",
+                facecolor="#8A9A2B",
+                edgecolor="#5A6619",
                 alpha=0.55,
                 hatch="\\\\",
-                label="Agua persistente (posible arrozal/humedal), excluida",
+                label="Agua casi permanente (posible arrozal/humedal), no se cuenta",
             )
         )
     if has_low_cov:
         legend_handles.append(
             mpatches.Patch(
                 facecolor="none",
-                edgecolor="#d97706" if uses_sens else "#b45309",
+                edgecolor="#C98A1B" if uses_sens else "#9A5B12",
                 hatch="//" if uses_sens else "///",
                 label=_coverage_legend_label(metadata, canton_gdf),
             )
@@ -1142,9 +1223,10 @@ def render_canton_card(
         slot.x0,
         slot.y1 + 8.0 / (fig_h * 72.0),
         "Porcentaje de área inundada por parroquia",
-        fontsize=10.5,
-        fontweight="bold",
-        color="#0f172a",
+        fontsize=11,
+        fontweight="semibold",
+        fontfamily=TITLE_FONT,
+        color="#2A2320",
         va="bottom",
         ha="left",
     )
@@ -1187,7 +1269,7 @@ def render_canton_card(
             fontsize=6.0 if use_two_rows else 6.2,
             frameon=True,
             framealpha=0.95,
-            edgecolor="#cbd5e1",
+            edgecolor="#D9CDB8",
             columnspacing=0.9,
             handlelength=1.35,
             borderpad=0.42,
@@ -1200,8 +1282,8 @@ def render_canton_card(
     cax = fig.add_axes([slot.x0, cbar_y0, slot.width, cbar_h])
     cbar = fig.colorbar(sm, cax=cax, orientation="horizontal")
     cbar.ax.xaxis.set_label_position("top")
-    cbar.set_label("% de área inundada (escala cantonal)", fontsize=7.2, color="#334155", labelpad=3)
-    cbar.ax.tick_params(labelsize=6.9, colors="#334155")
+    cbar.set_label("% de área inundada (escala cantonal)", fontsize=7.2, color="#4A3F37", labelpad=3)
+    cbar.ax.tick_params(labelsize=6.9, colors="#4A3F37")
 
     # --- Gráfico de barras horizontal (arriba derecha): población expuesta ---
     ax_bar = fig.add_subplot(gs[1, 1])
@@ -1214,29 +1296,29 @@ def render_canton_card(
         for _, r in top_plot.iterrows()
     ]
     vals_bar = top_plot["poblacion_expuesta"].astype(float).fillna(0.0).to_numpy()
-    bar_colors = ["#b45309" if bool(c) else accent_color for c in top_plot["cobertura_baja"]]
+    bar_colors = ["#9A5B12" if bool(c) else accent_color for c in top_plot["cobertura_baja"]]
 
     y_pos = np.arange(len(top_plot))
     ax_bar.barh(y_pos, vals_bar, color=bar_colors, height=0.62, edgecolor="none")
     ax_bar.set_yticks(y_pos)
-    ax_bar.set_yticklabels(labels_bar, fontsize=7.6, color="#1e293b")
+    ax_bar.set_yticklabels(labels_bar, fontsize=7.6, color="#2A2320")
     ax_bar.set_title(
         "Población estimada expuesta por parroquia",
         fontsize=10.0,
         fontweight="bold",
-        color="#0f172a",
+        color="#2A2320",
         pad=8,
         loc="left",
     )
     xmax = max(float(vals_bar.max()) * 1.24, 10.0)
     ax_bar.set_xlim(0, xmax)
-    ax_bar.xaxis.grid(True, linestyle="--", alpha=0.45, color="#cbd5e1")
+    ax_bar.xaxis.grid(True, linestyle="--", alpha=0.45, color="#D9CDB8")
     ax_bar.set_axisbelow(True)
-    ax_bar.tick_params(axis="x", labelsize=7.2, colors="#475569")
+    ax_bar.tick_params(axis="x", labelsize=7.2, colors="#6B5D52")
     for spine in ("top", "right"):
         ax_bar.spines[spine].set_visible(False)
-    ax_bar.spines["left"].set_color("#cbd5e1")
-    ax_bar.spines["bottom"].set_color("#cbd5e1")
+    ax_bar.spines["left"].set_color("#D9CDB8")
+    ax_bar.spines["bottom"].set_color("#D9CDB8")
 
     for yi, v in zip(y_pos, vals_bar):
         ax_bar.text(
@@ -1246,7 +1328,7 @@ def render_canton_card(
             va="center",
             ha="left",
             fontsize=7.2,
-            color="#0f172a",
+            color="#2A2320",
             fontweight="bold",
         )
 
@@ -1257,7 +1339,7 @@ def render_canton_card(
         f"Detalle por parroquia ({min(len(top_parr), 8)} de {len(canton_gdf)}, ordenadas por impacto)",
         fontsize=9.2,
         fontweight="bold",
-        color="#0f172a",
+        color="#2A2320",
         pad=4,
         loc="left",
     )
@@ -1278,7 +1360,7 @@ def render_canton_card(
             ]
         )
 
-    table_bbox = [0.0, 0.17, 1.0, 0.77] if rec_note else [0.0, 0.0, 1.0, 0.94]
+    table_bbox = [0.0, 0.20, 1.0, 0.74] if rec_note else [0.0, 0.0, 1.0, 0.94]
     table = ax_tbl.table(
         cellText=table_rows,
         colLabels=col_labels,
@@ -1291,17 +1373,17 @@ def render_canton_card(
     table.set_fontsize(6.6)
 
     for (r_idx, c_idx), cell in table.get_celld().items():
-        cell.set_edgecolor("#e2e8f0")
+        cell.set_edgecolor("#E3D5BF")
         cell.set_linewidth(0.6)
         if r_idx == 0:
-            cell.set_facecolor("#1e293b")
-            cell.set_text_props(color="#ffffff", fontweight="bold", fontsize=6.6)
+            cell.set_facecolor("#123F4A")
+            cell.set_text_props(color="#FFFDF8", fontweight="bold", fontsize=6.6)
         else:
-            row_bg = "#ffffff" if r_idx % 2 == 1 else "#f8fafc"
+            row_bg = "#FFFDF8" if r_idx % 2 == 1 else "#F7F0E3"
             if bool(top_parr.iloc[r_idx - 1]["cobertura_baja"]):
-                row_bg = "#fffbeb"
+                row_bg = "#FDF3DC"
             cell.set_facecolor(row_bg)
-            cell.set_text_props(color="#0f172a")
+            cell.set_text_props(color="#2A2320")
             if c_idx == 0:
                 cell._loc = "left"  # noqa: SLF001
 
@@ -1310,20 +1392,20 @@ def render_canton_card(
             mpatches.FancyBboxPatch(
                 (0.0, 0.0),
                 1.0,
-                0.13,
+                0.165,
                 boxstyle="round,pad=0.0,rounding_size=0.02",
-                facecolor="#f1f5f9",
-                edgecolor="#cbd5e1",
+                facecolor="#E2EDE3",
+                edgecolor="#D9CDB8",
                 linewidth=0.7,
                 transform=ax_tbl.transAxes,
             )
         )
         ax_tbl.text(
             0.018,
-            0.065,
-            textwrap.fill(rec_note, width=96),
+            0.0825,
+            textwrap.fill(rec_note, width=int(96 / _BODY_WIDTH_FACTOR)),
             fontsize=5.85,
-            color="#334155",
+            color="#4A3F37",
             va="center",
             ha="left",
             linespacing=1.22,
@@ -1336,7 +1418,7 @@ def render_canton_card(
             0.5,
             0.5,
             "DATOS DE PRUEBA",
-            color="#dc2626",
+            color="#B83227",
             fontsize=56,
             fontweight="bold",
             alpha=0.16,
@@ -1349,11 +1431,11 @@ def render_canton_card(
     # --- Pie de página obligatorio (AGENTS.md §4.3) con altura dinámica (T-84) ---
     fig.patches.append(
         mpatches.Rectangle(
-            (0.0, 0.0), 1.0, footer_h, transform=fig.transFigure, facecolor="#f8fafc", edgecolor="#cbd5e1", linewidth=0.8
+            (0.0, 0.0), 1.0, footer_h, transform=fig.transFigure, facecolor="#F7F0E3", edgecolor="#D9CDB8", linewidth=0.8
         )
     )
     y_cursor = footer_h - footer_top_pad
-    for block, fsize, fcolor, fweight in footer_blocks:
+    for (block, fsize, fcolor, fweight), block_h in zip(footer_blocks, block_heights):
         fig.text(
             0.036,
             y_cursor,
@@ -1364,8 +1446,7 @@ def render_canton_card(
             va="top",
             linespacing=footer_linespacing,
         )
-        n_lines = block.count("\n") + 1
-        y_cursor -= n_lines * (fsize * footer_linespacing / fig_h_pt) + footer_block_gap
+        y_cursor -= block_h + footer_block_gap
 
     out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)

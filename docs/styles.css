@@ -1,57 +1,86 @@
+/* Tipografías libres (SIL OFL 1.1, ver assets/fonts/OFL-*.txt) alojadas en el sitio */
+@font-face { font-family: "Fraunces"; src: url("./assets/fonts/fraunces-latin-600-normal.woff2") format("woff2"); font-weight: 600; font-style: normal; font-display: swap; }
+@font-face { font-family: "Fraunces"; src: url("./assets/fonts/fraunces-latin-700-normal.woff2") format("woff2"); font-weight: 700; font-style: normal; font-display: swap; }
+@font-face { font-family: "Atkinson Hyperlegible"; src: url("./assets/fonts/atkinson-hyperlegible-latin-400-normal.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "Atkinson Hyperlegible"; src: url("./assets/fonts/atkinson-hyperlegible-latin-400-italic.woff2") format("woff2"); font-weight: 400; font-style: italic; font-display: swap; }
+@font-face { font-family: "Atkinson Hyperlegible"; src: url("./assets/fonts/atkinson-hyperlegible-latin-700-normal.woff2") format("woff2"); font-weight: 700; font-style: normal; font-display: swap; }
+@font-face { font-family: "Atkinson Hyperlegible"; src: url("./assets/fonts/atkinson-hyperlegible-latin-700-italic.woff2") format("woff2"); font-weight: 700; font-style: italic; font-display: swap; }
+
 :root {
-  --bg: #f4f7fb;
-  --surface: #ffffff;
-  --surface-alt: #eef2f7;
-  --text: #0f172a;
-  --text-muted: #475569;
-  --border: #d5dde7;
-  --header-bg: #0f172a;
-  --header-text: #f8fafc;
-  --accent: #0284c7;
-  --accent-strong: #0369a1;
-  --accent-soft: #e0f2fe;
-  --emsr: #dc2626;
-  --emsr-soft: #fee2e2;
-  --warn-bg: #fef3c7;
-  --warn-text: #92400e;
-  --danger-bg: #fee2e2;
-  --danger-text: #991b1b;
-  --info-bg: #e0f2fe;
-  --info-text: #075985;
-  --low-cov-bg: #fffbeb;
-  --low-cov-text: #9a3412;
-  --ok-bg: #dcfce7;
-  --ok-text: #166534;
-  --shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
-  --shadow-lg: 0 18px 45px rgba(15, 23, 42, 0.25);
+  /* D-015 · Costa al atardecer */
+  --bg: #FBF6EC;
+  --surface: #FFFDF8;
+  --surface-alt: #F3EADB;
+  --text: #2A2320;
+  --text-muted: #6B5D52;
+  --border: #E3D5BF;
+  --header-bg: #123F4A;
+  --header-text: #FBF6EC;
+  --header-muted: #D9CDB8;
+  --accent: #A8432B;
+  --accent-strong: #8E3722;
+  --accent-soft: #F7E1D7;
+  --on-accent: #FFFDF8;
+  --mangrove: #3F6B4E;
+  --mangrove-soft: #E2EDE3;
+  --emsr: #B83227;
+  --emsr-soft: #F6DEDA;
+  --warn-bg: #FCEBC0;
+  --warn-text: #6E4206;
+  --danger-bg: #F6DEDA;
+  --danger-text: #7A231B;
+  --info-bg: #E3EEF0;
+  --info-text: #154452;
+  --low-cov-bg: #FDF3DC;
+  --low-cov-text: #7A3B12;
+  --ok-bg: #E2EDE3;
+  --ok-text: #2F5A3D;
+  --pers-bg: #F1F2DF;
+  --pers-text: #4A5414;
+  --pers-border: #D9DDB0;
+  --pers-strong: #77861F;
+  --radius: 14px;
+  --font-title: "Fraunces", Georgia, "Times New Roman", serif;
+  --font-body: "Atkinson Hyperlegible", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --shadow: 0 2px 10px rgba(42, 35, 32, 0.07);
+  --shadow-lg: 0 18px 45px rgba(42, 35, 32, 0.22);
 }
 
 [data-theme="dark"] {
-  --bg: #0b1120;
-  --surface: #111827;
-  --surface-alt: #1e293b;
-  --text: #f1f5f9;
-  --text-muted: #94a3b8;
-  --border: #334155;
-  --header-bg: #020617;
-  --header-text: #f8fafc;
-  --accent: #38bdf8;
-  --accent-strong: #7dd3fc;
-  --accent-soft: #082f49;
-  --emsr: #f87171;
-  --emsr-soft: #450a0a;
-  --warn-bg: #451a03;
-  --warn-text: #fde68a;
-  --danger-bg: #450a0a;
-  --danger-text: #fecaca;
-  --info-bg: #082f49;
-  --info-text: #bae6fd;
-  --low-cov-bg: #3b1d06;
-  --low-cov-text: #fdba74;
-  --ok-bg: #14532d;
-  --ok-text: #bbf7d0;
+  /* Noche de playa */
+  --bg: #1C1815;
+  --surface: #26211D;
+  --surface-alt: #2F2924;
+  --text: #F3EADB;
+  --text-muted: #BBAE9E;
+  --border: #40372F;
+  --header-bg: #0E2B33;
+  --header-text: #F3EADB;
+  --header-muted: #C9BBA6;
+  --accent: #E8937A;
+  --accent-strong: #F2B29F;
+  --accent-soft: #3A2620;
+  --on-accent: #1C1815;
+  --mangrove: #8DBA9A;
+  --mangrove-soft: #22302A;
+  --emsr: #E57F73;
+  --emsr-soft: #3A1E1A;
+  --warn-bg: #3A2A0C;
+  --warn-text: #F6D58E;
+  --danger-bg: #3A1E1A;
+  --danger-text: #F3C2BA;
+  --info-bg: #15303A;
+  --info-text: #BFDCE3;
+  --low-cov-bg: #33220F;
+  --low-cov-text: #F2C189;
+  --ok-bg: #22302A;
+  --ok-text: #C2DECB;
+  --pers-bg: #2A2C14;
+  --pers-text: #DDE3A8;
+  --pers-border: #4A5414;
+  --pers-strong: #A9B94A;
   --shadow: 0 2px 12px rgba(0, 0, 0, 0.35);
-  --shadow-lg: 0 18px 50px rgba(0, 0, 0, 0.65);
+  --shadow-lg: 0 18px 50px rgba(0, 0, 0, 0.6);
 }
 
 * {
@@ -64,7 +93,7 @@ html {
 
 body {
   margin: 0;
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-family: var(--font-body);
   background: var(--bg);
   color: var(--text);
   line-height: 1.5;
@@ -95,7 +124,7 @@ body {
   font-size: 0.76rem;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: #94a3b8;
+  color: var(--header-muted);
 }
 
 h1 {
@@ -117,13 +146,13 @@ h3 {
 .subtitle {
   margin: 0.35rem 0 0;
   font-size: 0.92rem;
-  color: #cbd5e1;
+  color: var(--header-muted);
 }
 
 .theme-btn {
-  border: 1px solid #475569;
+  border: 1px solid rgba(251, 246, 236, 0.45);
   background: transparent;
-  color: #f8fafc;
+  color: #FBF6EC;
   padding: 0.45rem 0.9rem;
   border-radius: 0.5rem;
   font-size: 0.85rem;
@@ -193,7 +222,7 @@ h3 {
 .province-tab.is-active {
   background: var(--accent);
   border-color: var(--accent);
-  color: #ffffff;
+  color: var(--on-accent);
 }
 
 /* Navegación interna fija */
@@ -203,7 +232,7 @@ h3 {
   z-index: 600;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
-  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
+  box-shadow: 0 1px 4px rgba(42, 35, 32, 0.04);
 }
 
 .nav-inner {
@@ -308,18 +337,11 @@ h3 {
   margin: 0 0 0.85rem;
   padding: 0.55rem 0.88rem;
   border-radius: 0.55rem;
-  background: #f7fee7;
-  color: #365314;
-  border: 1px solid #d9f99d;
-  border-left: 4px solid #65a30d;
+  background: var(--pers-bg);
+  color: var(--pers-text);
+  border: 1px solid var(--pers-border);
+  border-left: 4px solid var(--pers-strong);
   font-size: 0.84rem;
-}
-
-[data-theme="dark"] .persistent-note {
-  background: #1a2e05;
-  color: #d9f99d;
-  border-color: #365314;
-  border-left-color: #84cc16;
 }
 
 /* KPIs */
@@ -384,7 +406,7 @@ h3 {
 
 .btn-primary {
   background: var(--accent);
-  color: #ffffff;
+  color: var(--on-accent);
   border-color: var(--accent);
 }
 
@@ -483,23 +505,23 @@ h3 {
 }
 
 .swatch-gfm {
-  background: #0284c7;
-  border: 1px solid #082f49;
+  background: #1F6F8B;
+  border: 1px solid #0E3D4D;
 }
 
 .swatch-pers {
-  background: #84cc16;
-  border: 1px solid #3f6212;
+  background: #8A9A2B;
+  border: 1px solid #5A6619;
 }
 
 .swatch-emsr {
-  background: #dc2626;
-  border: 1px solid #7f1d1d;
+  background: #B83227;
+  border: 1px solid #6E1D17;
 }
 
 .swatch-parr {
-  background: #94a3b8;
-  border: 1px solid #475569;
+  background: var(--header-muted);
+  border: 1px solid rgba(251, 246, 236, 0.45);
 }
 
 .map-stage {
@@ -525,9 +547,9 @@ h3 {
   bottom: 14px;
   left: 14px;
   z-index: 450;
-  background: rgba(255, 255, 255, 0.94);
-  color: #0f172a;
-  border: 1px solid #cbd5e1;
+  background: rgba(255, 253, 248, 0.95);
+  color: #2A2320;
+  border: 1px solid var(--header-muted);
   border-radius: 0.55rem;
   padding: 0.55rem 0.72rem;
   font-size: 0.75rem;
@@ -536,9 +558,9 @@ h3 {
 }
 
 [data-theme="dark"] .map-legend {
-  background: rgba(15, 23, 42, 0.92);
-  color: #f1f5f9;
-  border-color: #334155;
+  background: rgba(42, 35, 32, 0.92);
+  color: #F3EADB;
+  border-color: #40372F;
 }
 
 .map-legend-title {
@@ -558,19 +580,19 @@ h3 {
   height: 11px;
   border-radius: 2px;
   flex-shrink: 0;
-  border: 1px solid rgba(15, 23, 42, 0.25);
+  border: 1px solid rgba(42, 35, 32, 0.25);
 }
 
 .map-popup h4 {
   margin: 0 0 0.25rem;
   font-size: 0.92rem;
-  color: #0f172a;
+  color: #2A2320;
 }
 
 .map-popup p {
   margin: 0.12rem 0;
   font-size: 0.8rem;
-  color: #334155;
+  color: #40372F;
 }
 
 .map-popup .popup-actions {
@@ -581,8 +603,8 @@ h3 {
 
 .popup-btn {
   border: none;
-  background: #0284c7;
-  color: #ffffff;
+  background: #1F6F8B;
+  color: #FFFDF8;
   font-size: 0.75rem;
   font-weight: 600;
   padding: 0.26rem 0.55rem;
@@ -591,7 +613,7 @@ h3 {
 }
 
 .popup-btn:hover {
-  background: #0369a1;
+  background: #185A70;
 }
 
 .map-caption {
@@ -729,7 +751,7 @@ tbody tr.low-cov {
   padding: 0;
   border: 1px solid var(--border);
   border-radius: 0.55rem;
-  background: #ffffff;
+  background: #FFFDF8;
   overflow: hidden;
   cursor: zoom-in;
 }
@@ -780,7 +802,7 @@ tbody tr.low-cov {
 .wa-thumb {
   border: none;
   padding: 0;
-  background: #0f172a;
+  background: #2A2320;
   cursor: zoom-in;
   display: block;
   aspect-ratio: 9 / 16;
@@ -895,7 +917,7 @@ tbody tr.low-cov {
 .modal-backdrop {
   position: absolute;
   inset: 0;
-  background: rgba(2, 6, 23, 0.76);
+  background: rgba(28, 24, 21, 0.78);
   backdrop-filter: blur(2px);
 }
 
@@ -953,7 +975,7 @@ tbody tr.low-cov {
   height: auto;
   border-radius: 0.4rem;
   box-shadow: var(--shadow);
-  background: #ffffff;
+  background: #FFFDF8;
 }
 
 .modal-foot {
@@ -1020,3 +1042,103 @@ code {
     max-height: 340px;
   }
 }
+
+/* ==========================================================
+   D-015 · Costa al atardecer — forma, tipografía e ilustraciones
+   ========================================================== */
+h1, h2, .modal-title, .kpi-value {
+  font-family: var(--font-title);
+  font-weight: 600;
+  letter-spacing: -0.005em;
+}
+h1 { font-size: clamp(1.6rem, 3.4vw, 2.35rem); line-height: 1.12; }
+h2 { font-size: clamp(1.25rem, 2.2vw, 1.5rem); color: var(--text); }
+h3 { font-weight: 700; }
+
+a { color: var(--accent); text-underline-offset: 0.18em; }
+a:hover { color: var(--accent-strong); }
+
+/* Encabezado: océano con una ola dibujada al pie */
+.site-header {
+  position: relative;
+  padding: 1.6rem 0 2.6rem;
+  overflow: hidden;
+}
+.site-header .eyebrow { letter-spacing: 0.08em; }
+.header-art {
+  position: absolute;
+  right: calc(max(1rem, calc((100% - 1220px) / 2)) + 9rem);
+  top: 1.1rem;
+  width: 140px;
+  height: auto;
+  opacity: 0.9;
+  pointer-events: none;
+}
+.header-wave {
+  position: absolute;
+  left: 0; right: 0; bottom: -1px;
+  width: 100%;
+  height: 34px;
+  display: block;
+  color: var(--warn-bg);
+  pointer-events: none;
+}
+.header-inner { position: relative; z-index: 1; }
+.theme-btn { border-radius: 999px; font-family: var(--font-body); }
+@media (max-width: 900px) { .header-art { display: none; } }
+
+/* Aviso: franja mango continua con la ola */
+.disclaimer-bar { border-bottom: 0; padding: 0.55rem 0 0.75rem; }
+
+/* Tarjetas y paneles con bordes suaves */
+.kpi-card, .panel, .map-card, .table-wrap, .wa-card, .bullet-card,
+.scope-note, .persistent-note, .validation-box, .modal-dialog, .map-legend {
+  border-radius: var(--radius);
+}
+.kpi-card {
+  border-top: 4px solid var(--accent);
+  background: var(--surface);
+}
+.kpi-card:nth-child(2) { border-top-color: #1F6F8B; }
+.kpi-card:nth-child(3) { border-top-color: var(--mangrove); }
+.kpi-card:nth-child(4) { border-top-color: #C98A1B; }
+.kpi-card:nth-child(5) { border-top-color: #123F4A; }
+.kpi-card:nth-child(6) { border-top-color: #8A9A2B; }
+[data-theme="dark"] .kpi-card:nth-child(5) { border-top-color: #6FA3B3; }
+.kpi-label { letter-spacing: 0.04em; }
+.kpi-value { font-weight: 700; }
+
+.btn, .select-input, .search-input, .province-tab, .layer-toggle { font-family: var(--font-body); }
+.btn, .select-input, .search-input { border-radius: 10px; }
+
+/* Encabezados de sección con un trazo de ola */
+.section-head h2 {
+  position: relative;
+  padding-bottom: 0.35rem;
+}
+.section-head h2::after {
+  content: "";
+  position: absolute;
+  left: 0; bottom: -2px;
+  width: 64px; height: 8px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 8'%3E%3Cpath d='M1 5c6-5 10-5 16 0s10 5 16 0 10-5 16 0 9 4 14 1' fill='none' stroke='%23A8432B' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat left center / contain;
+}
+[data-theme="dark"] .section-head h2::after {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 8'%3E%3Cpath d='M1 5c6-5 10-5 16 0s10 5 16 0 10-5 16 0 9 4 14 1' fill='none' stroke='%23E8937A' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+.section { scroll-margin-top: 4rem; }
+
+/* Separador de olas suaves entre bloques grandes */
+.wave-divider {
+  display: block;
+  width: min(420px, 70%);
+  height: 18px;
+  margin: 2.2rem auto 0.4rem;
+  color: var(--border);
+}
+
+/* Pie de página cálido */
+.site-footer { position: relative; padding-top: 2.4rem; }
+.footer-wave { position: absolute; top: -1px; left: 0; width: 100%; height: 22px; color: var(--surface-alt); }
+.footer-sign { font-family: var(--font-title); font-size: 1rem; color: var(--text); }
+.footer-sign .heart { color: var(--accent); }
