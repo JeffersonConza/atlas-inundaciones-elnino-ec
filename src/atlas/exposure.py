@@ -28,6 +28,7 @@ import requests
 from rasterio.crs import CRS
 from rasterio.mask import mask as rio_mask
 from rasterio.merge import merge as rio_merge
+import shapely
 from rasterio.warp import Resampling, calculate_default_transform, reproject
 from shapely.geometry import LineString, Point, box
 from shapely.geometry.base import BaseGeometry
@@ -338,6 +339,35 @@ def _vector_cache_covers_aoi(cache_path: Path, req_bbox: BBox) -> bool:
     return _bbox_covers(cached_bbox, req_bbox, tol=1e-4)
 
 
+def _clip_gdf_to_geom(gdf: gpd.GeoDataFrame, geom: BaseGeometry) -> gpd.GeoDataFrame:
+    """Recorta ``gdf`` a ``geom`` usando el índice espacial para evitar intersecciones innecesarias.
+
+    Consulta ``sindex`` con predicado ``intersects`` (la geometría de recorte
+    queda preparada en GEOS), conserva sin tocar los elementos completamente
+    cubiertos por ``geom`` (predicado ``covers``) e intersecta solo los que
+    cruzan el borde.
+    """
+    if gdf.empty or geom is None or geom.is_empty:
+        return gdf.iloc[0:0].reset_index(drop=True)
+    hit_idx = np.sort(np.asarray(gdf.sindex.query(geom, predicate="intersects"), dtype=np.intp))
+    if hit_idx.size == 0:
+        return gdf.iloc[0:0].reset_index(drop=True)
+    covered_idx = np.asarray(gdf.sindex.query(geom, predicate="covers"), dtype=np.intp)
+    covered_mask = (
+        np.isin(hit_idx, covered_idx)
+        if covered_idx.size
+        else np.zeros(hit_idx.size, dtype=bool)
+    )
+    result = gdf.iloc[hit_idx].copy()
+    border_pos = np.flatnonzero(~covered_mask)
+    if border_pos.size:
+        geoms = result.geometry.to_numpy().copy()
+        geoms[border_pos] = shapely.intersection(geoms[border_pos], geom)
+        result = result.set_geometry(gpd.GeoSeries(geoms, index=result.index, crs=gdf.crs))
+        result = result[result.geometry.notna() & ~result.geometry.is_empty]
+    return result.reset_index(drop=True)
+
+
 def _read_and_clip_vector_cache(cache_path: Path, geom_4326: BaseGeometry) -> gpd.GeoDataFrame:
     """Lee una caché vectorial verificada en ``EPSG:4326`` y la recorta al AOI pedido."""
     gdf = gpd.read_file(cache_path)
@@ -347,8 +377,7 @@ def _read_and_clip_vector_cache(cache_path: Path, geom_4326: BaseGeometry) -> gp
         gdf = gdf.set_crs(CRS_STORAGE)
     elif str(gdf.crs) != CRS_STORAGE:
         gdf = gdf.to_crs(CRS_STORAGE)
-    aoi_gdf = gpd.GeoDataFrame(geometry=[geom_4326], crs=CRS_STORAGE)
-    clipped = gpd.clip(gdf, aoi_gdf).reset_index(drop=True)
+    clipped = _clip_gdf_to_geom(gdf, geom_4326)
     if clipped.empty:
         return _empty_osm_gdf()
     return clipped
@@ -720,8 +749,7 @@ def fetch_osm_layer(
     gdf = parse_overpass_response(resp.json(), category)
 
     if not gdf.empty:
-        aoi_gdf = gpd.GeoDataFrame(geometry=[geom_4326], crs=CRS_STORAGE)
-        gdf = gpd.clip(gdf, aoi_gdf).reset_index(drop=True)
+        gdf = _clip_gdf_to_geom(gdf, geom_4326)
         if gdf.empty:
             gdf = _empty_osm_gdf()
 
@@ -921,8 +949,7 @@ def fetch_hotosm_layer(
         crs=CRS_STORAGE,
     ).drop_duplicates(subset=["osm_id"]).reset_index(drop=True)
 
-    aoi_gdf = gpd.GeoDataFrame(geometry=[geom_4326], crs=CRS_STORAGE)
-    result = gpd.clip(result, aoi_gdf).reset_index(drop=True)
+    result = _clip_gdf_to_geom(result, geom_4326)
     if result.empty:
         result = _empty_osm_gdf()
 
@@ -947,8 +974,7 @@ def load_osm_from_file(
 
     if aoi is not None and not gdf.empty:
         geom_4326, _ = normalize_aoi(aoi, target_crs=CRS_STORAGE)
-        aoi_gdf = gpd.GeoDataFrame(geometry=[geom_4326], crs=CRS_STORAGE)
-        gdf = gpd.clip(gdf, aoi_gdf).reset_index(drop=True)
+        gdf = _clip_gdf_to_geom(gdf, geom_4326)
 
     if "category" not in gdf.columns:
         gdf["category"] = category
