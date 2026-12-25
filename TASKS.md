@@ -144,3 +144,9 @@ Agentes: `agy` (`agy --conversation=4c448831-a312-4a2b-a6f7-bbf73d815b0e`) · `c
 - **Exportador añadido:** `atlas.report.export_web_geometries` en `src/atlas/report.py` (+ prueba en `tests/test_report.py`).
 - **Verificación en `main`:** **`79 passed, 1 warning`** (`pytest`), `node --check docs/app.js` OK, 21/21 recursos HTTP 200 en prueba local.
 - **Publicación independiente:** organización `atlas-inundaciones-ec` y repo vacío `atlas-inundaciones-ec.github.io` ya creados por el usuario. Guía actualizada en `Vista/GUIA_PUBLICACION_WEB.html` (comandos Git Bash `/c/...`, ruta `C:\Users\jconza\Documents\atlas-inundaciones-ec.github.io`). Recordatorio `D-001` / `AGENTS.md` §4.2: enviar a la SNGR antes de difundir.
+
+### 2026-12-25 (merges) — agy
+- **Merges autorizados en `main`:** `feat/claude-pipeline-web` (`218accc`: `render_outputs()` regenera los 3 GeoJSON del mapa Leaflet y copia `validacion_t20_gfm_emsr.json`) y `feat/agy-polish` (`004e5cf`: `_spread_label_positions` en `report.py`, `ficha_jipijapa` sin solapamiento y `scripts/publicar_web.sh`).
+- **Verificación en `main`:** **`82 passed, 1 warning`** (`pytest`), `node --check docs/app.js` OK, `bash -n scripts/publicar_web.sh` y `--dry-run` OK (65 archivos).
+- **Limpieza:** retirado `.worktrees/agy-polish` y rama `feat/agy-polish`. `.worktrees/claude-pipeline-web` queda intacto para que `claude` lo retire.
+- **Siguiente:** el usuario aprobó avanzar en el frente técnico (**Ruta B: MVP 2 — Recurrencia `D-004`**, seguido de **Ruta A: Guayas y Los Ríos**), manteniendo `atlas-inundaciones-ec.github.io` vacío/sin publicar hasta completar `T-03` y la revisión previa con la SNGR (`D-001`).
