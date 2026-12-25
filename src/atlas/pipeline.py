@@ -11,6 +11,8 @@ Uso::
 Salidas (versionadas, para revisión humana antes de difundir):
 - ``data/processed/manabi_impacto_parroquias.{csv,gpkg}``, ``manabi_impacto_meta.json``,
   ``manabi_gfm_cobertura.csv``
+- ``data/processed/manabi_recurrencia_parroquias.csv``, ``manabi_recurrencia.gpkg``,
+  ``manabi_recurrencia_meta.json`` (MVP 2, ``D-004``)
 - ``docs/data/`` (tablas + meta) y ``docs/fichas/`` (22 fichas PNG/PDF)
 """
 
@@ -29,7 +31,7 @@ import numpy as np
 import pandas as pd
 from rasterio import features
 
-from atlas import config, exposure, flood, gfm, impact
+from atlas import config, exposure, flood, gfm, impact, recurrence
 
 # Delineaciones EMSR de inundación dentro de Manabí que se suman a GFM (D-011)
 EMSR_COMPLEMENTARIOS = [
@@ -200,6 +202,45 @@ def run_impact(end: date, *, refresh_stack: bool = True, progress: bool = False,
     return impact.write_package(table, flood_layer, meta, out_dir, extra_layers={impact.LAYER_EMSR: emsr})
 
 
+def run_recurrence(end: date, *, refresh_stack: bool = False, out_dir: Path | None = None) -> dict[str, Path]:
+    """Recurrencia por parroquia (MVP 2, ``D-004``) sobre el mismo acumulado GFM del corte."""
+    out_dir = out_dir or config.PROJECT_ROOT / "data" / "processed"
+    parr = load_parroquias()
+    stack = build_or_load_stack(parr, end, refresh=refresh_stack)
+    exp = prepare_exposure(parr)
+    table, polygons = recurrence.compute_recurrence(stack, parr, population_raster=exp.population_raster)
+    meta = {
+        "provincia": "Manabí",
+        "fecha_inicio": config.START_DATE.isoformat(),
+        "fecha_corte": str(stack.fechas[-1]) if stack.fechas else end.isoformat(),
+        "n_dias_observacion": int(len(stack.fechas)),
+        "fuente_inundacion": "Copernicus GFM (ensemble_flood_extent + exclusion_mask, EODC STAC)",
+        "fuente_poblacion": "WorldPop Global2 R2025A 2026, 100 m constrained",
+    }
+    return recurrence.write_package(table, polygons, meta, out_dir)
+
+
+def recurrence_summary(processed_dir: Path | None = None) -> str:
+    """Una línea con los totales de recurrencia (para el log)."""
+    processed_dir = processed_dir or config.PROJECT_ROOT / "data" / "processed"
+    path = processed_dir / "manabi_recurrencia_parroquias.csv"
+    if not path.exists():
+        return ""
+    t = pd.read_csv(path)
+    top = t[t["area_recurrente_o_persistente_km2"] > 0].head(3)["parroquia"].tolist()
+
+    def num(x: float, d: int = 0) -> str:  # 1 234,5 (formato es-EC)
+        return f"{x:,.{d}f}".replace(",", " ").replace(".", ",")
+
+    return (
+        f"Recurrencia (D-004): {num(t.area_recurrente_km2.sum(), 2)} km² recurrente y "
+        f"{num(t.area_persistente_km2.sum(), 2)} km² persistente; población en zona recurrente "
+        f"{num(t.poblacion_zona_recurrente.sum())}; parroquias con zona recurrente "
+        f"{int((t.area_recurrente_o_persistente_km2 > 0).sum())}/{len(t)}"
+        + (f" (principales: {', '.join(top)})." if top else ".")
+    )
+
+
 def render_outputs(processed_dir: Path | None = None, docs_dir: Path | None = None,
                    cards: bool = True) -> dict[str, object]:
     """Tablas y meta para la web (``docs/data``) y fichas cantonales (``docs/fichas``) con ``atlas.report``."""
@@ -279,8 +320,10 @@ def main(argv: list[str] | None = None) -> None:
 
     t0 = time.time()
     run_impact(args.hasta, refresh_stack=not args.usar_cache, progress=True)
+    run_recurrence(args.hasta)  # reutiliza el acumulado recién construido
     render_outputs(cards=not args.sin_fichas)
-    print(summary())
+    print(recurrence_summary())
+    print(summary())  # penúltima línea: la Action la usa como resumen del PR
     print(f"Listo en {(time.time() - t0) / 60:.1f} min. {config.DISCLAIMER}")
 
 

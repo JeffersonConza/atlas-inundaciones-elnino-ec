@@ -66,9 +66,32 @@ def test_main_parses_arguments(monkeypatch):
     calls = {}
     monkeypatch.setattr(pipeline, "run_impact", lambda end, **kw: calls.update(end=end, **kw))
     monkeypatch.setattr(pipeline, "render_outputs", lambda cards=True: calls.update(cards=cards))
+    monkeypatch.setattr(pipeline, "run_recurrence", lambda end, **kw: calls.update(rec_end=end))
+    monkeypatch.setattr(pipeline, "recurrence_summary", lambda: "rec")
     monkeypatch.setattr(pipeline, "summary", lambda: "ok")
     pipeline.main(["--hasta", "2026-12-24", "--sin-fichas", "--usar-cache"])
     assert str(calls["end"]) == "2026-12-24" and calls["cards"] is False and calls["refresh_stack"] is False
+    assert str(calls["rec_end"]) == "2026-12-24"
+
+
+def test_main_summary_is_second_to_last_line(monkeypatch, capsys):
+    # La Action toma la penúltima línea del log como resumen del PR
+    for name in ("run_impact", "run_recurrence", "render_outputs"):
+        monkeypatch.setattr(pipeline, name, lambda *a, **kw: None)
+    monkeypatch.setattr(pipeline, "recurrence_summary", lambda: "rec")
+    monkeypatch.setattr(pipeline, "summary", lambda: "RESUMEN")
+    pipeline.main(["--hasta", "2026-12-24"])
+    lines = capsys.readouterr().out.strip().splitlines()
+    assert lines[-2] == "RESUMEN"
+
+
+def test_recurrence_summary(tmp_path):
+    pd.DataFrame({"parroquia": ["A", "B"], "area_recurrente_km2": [1234.5, 0.0], "area_persistente_km2": [0.25, 0.0],
+                  "area_recurrente_o_persistente_km2": [1234.75, 0.0], "poblacion_zona_recurrente": [1500.4, 0.0]}
+                 ).to_csv(tmp_path / "manabi_recurrencia_parroquias.csv", index=False)
+    text = pipeline.recurrence_summary(tmp_path)
+    assert "1 234,50 km² recurrente" in text and "población en zona recurrente 1 500" in text
+    assert text.endswith("(principales: A).") and "1/2" in text
 
 
 def test_emsr_layer_has_event_columns(monkeypatch, tmp_path):
