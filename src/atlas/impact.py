@@ -18,7 +18,9 @@ import geopandas as gpd
 import numpy as np
 import pandas as pd
 import rasterio
+import shapely
 from rasterio import features, windows
+from shapely.geometry import box
 from shapely.geometry.base import BaseGeometry
 
 from atlas import config
@@ -53,6 +55,12 @@ LIMITACION_SENSIBLE = (
     "GFM solo detecta agua fuera de su máscara de exclusión (relieve alto sobre el drenaje, "
     "vegetación densa, zonas urbanas, sombra de radar): las cifras son un mínimo detectado en llanuras."
 )
+LIMITACION_PERSISTENTE = (
+    "Se excluyen del impacto las zonas con agua en el 50 % o más de las pasadas (posibles arrozales con "
+    "riego o humedales, capa zonas_persistentes); en zonas arroceras parte del área restante aún puede "
+    "ser riego y no inundación."
+)
+LAYER_PERSISTENTES = "zonas_persistentes"
 INT_COLUMNS = ["n_observaciones", "escuelas_total", "escuelas_expuestas", "salud_total", "salud_expuestos"]
 
 
@@ -250,6 +258,54 @@ def flood_pieces(
     return gpd.GeoDataFrame(pieces.reset_index(drop=True), geometry="geometry", crs=config.CRS_METRIC)
 
 
+MAX_PIECE_VERTICES = 2000
+
+
+def _quad_split(geom: BaseGeometry, max_vertices: int = MAX_PIECE_VERTICES, depth: int = 0) -> list[BaseGeometry]:
+    """Parte un polígono en cuadrantes hasta que cada parte tenga <= ``max_vertices`` vértices.
+
+    Las partes son disjuntas y cubren exactamente ``geom``: las longitudes o áreas que se
+    midan sobre ellas suman lo mismo que sobre ``geom``, pero cada operación es barata.
+    """
+    if shapely.get_num_coordinates(geom) <= max_vertices or depth >= 16:
+        return [geom]
+    xmin, ymin, xmax, ymax = geom.bounds
+    xm, ym = (xmin + xmax) / 2, (ymin + ymax) / 2
+    out: list[BaseGeometry] = []
+    for quad in (box(xmin, ymin, xm, ym), box(xm, ymin, xmax, ym), box(xmin, ym, xm, ymax), box(xm, ym, xmax, ymax)):
+        part = geom.intersection(quad)
+        for g in getattr(part, "geoms", [part]):
+            if g.geom_type in ("Polygon", "MultiPolygon") and g.area > 0:
+                out.extend(_quad_split(g, max_vertices, depth + 1))
+    return out
+
+
+def subdivide_pieces(pieces: gpd.GeoDataFrame, max_vertices: int = MAX_PIECE_VERTICES) -> gpd.GeoDataFrame:
+    """Piezas de inundación partidas en polígonos pequeños y disjuntos (``parroquia_codigo``, geometry).
+
+    Los polígonos de inundación vienen de píxeles y tienen cientos de miles de vértices: cruzar
+    cada vía contra ellos es lentísimo (Guayas: ~10 min). Con piezas pequeñas el índice espacial
+    descarta casi todo y cada intersección es local.
+    """
+    exploded = pieces[["parroquia_codigo", "geometry"]].explode(index_parts=False, ignore_index=True)
+    codes, geoms = [], []
+    for code, geom in zip(exploded["parroquia_codigo"], exploded.geometry):
+        for g in _quad_split(geom, max_vertices):
+            codes.append(code)
+            geoms.append(g)
+    return gpd.GeoDataFrame({"parroquia_codigo": codes}, geometry=geoms, crs=pieces.crs)
+
+
+def roads_km_exposed(pieces: gpd.GeoDataFrame, roads: gpd.GeoDataFrame) -> pd.Series:
+    """Km de vías dentro de la inundación por parroquia (medidos en ``CRS_METRIC``)."""
+    from atlas import exposure
+
+    small = subdivide_pieces(pieces.to_crs(config.CRS_METRIC)).reset_index(drop=True)
+    small["_pid"] = np.arange(len(small))
+    km = exposure.summarize_osm_exposure(small, roads=roads, id_col="_pid")["roads_km"].to_numpy()
+    return pd.Series(km, index=small["parroquia_codigo"].to_numpy()).groupby(level=0).sum()
+
+
 def population_exposed(
     population_raster: Path | str,
     pieces: gpd.GeoDataFrame,
@@ -352,13 +408,17 @@ def compute_impact(
 
     pieces_4326 = pieces.to_crs(config.CRS_STORAGE)
     osm_cols = ["schools_count", "health_count", "roads_km"]
-    if not pieces.empty and any(x is not None for x in (schools, health, roads)):
+    osm = pd.DataFrame(0.0, index=table.index, columns=osm_cols)
+    if not pieces.empty and (schools is not None or health is not None):
         # summarize_osm_exposure solo devuelve las capas pedidas: completar las faltantes con 0
-        osm = exposure.summarize_osm_exposure(
-            pieces_4326, schools=schools, health=health, roads=roads, id_col="parroquia_codigo"
-        ).reindex(index=table.index, columns=osm_cols).fillna(0)
-    else:
-        osm = pd.DataFrame(0, index=table.index, columns=osm_cols)
+        points = exposure.summarize_osm_exposure(
+            pieces_4326, schools=schools, health=health, id_col="parroquia_codigo"
+        ).reindex(index=table.index).fillna(0)
+        for col in ("schools_count", "health_count"):
+            if col in points:
+                osm[col] = points[col]
+    if not pieces.empty and roads is not None:
+        osm["roads_km"] = roads_km_exposed(pieces, roads).reindex(table.index).fillna(0.0)
     table["escuelas_expuestas"] = osm["schools_count"]
     table["salud_expuestos"] = osm["health_count"]
     table["vias_expuestas_km"] = osm["roads_km"].astype(float)

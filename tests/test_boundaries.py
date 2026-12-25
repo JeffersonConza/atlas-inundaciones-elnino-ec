@@ -52,6 +52,11 @@ def test_unknown_province_raises():
         ("Charapoto", "Charapotó"),
         ("Riochico", "Riochico"),  # no toca palabras que solo contienen el patrón
         ("Angel Pedro Giler (La Estancilla)", "Ángel Pedro Giler (La Estancilla)"),
+        ("Los Rios", "Los Ríos"),
+        ("Samborondon", "Samborondón"),
+        ("Narcisa de Jesus", "Narcisa de Jesús"),
+        ("Alfredo Baquerizo Moreno (Jujan)", "Alfredo Baquerizo Moreno (Juján)"),
+        ("Punta", "Punta"),  # "Puna" solo como palabra completa
     ],
 )
 def test_add_accents(raw, expected):
@@ -61,3 +66,11 @@ def test_add_accents(raw, expected):
 def test_tidy_adds_accents():
     out = boundaries.tidy_parroquias(_adm3(), "EC13")
     assert set(out["provincia"]) == {"Manabí"}
+
+
+def test_provincias_registry():
+    from atlas import config
+    assert config.provincia("guayas")["codigo"] == "EC09"
+    assert config.provincia("los_rios")["nombre"] == "Los Ríos"
+    with pytest.raises(ValueError):
+        config.provincia("pichincha")

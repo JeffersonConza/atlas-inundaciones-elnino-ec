@@ -8,7 +8,11 @@ Almacena vectores en ``EPSG:4326`` y calcula áreas y longitudes en ``EPSG:32717
 from __future__ import annotations
 
 import contextlib
+import json
+import re
 import tempfile
+import unicodedata
+import warnings
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -24,6 +28,7 @@ import requests
 from rasterio.crs import CRS
 from rasterio.mask import mask as rio_mask
 from rasterio.merge import merge as rio_merge
+import shapely
 from rasterio.warp import Resampling, calculate_default_transform, reproject
 from shapely.geometry import LineString, Point, box
 from shapely.geometry.base import BaseGeometry
@@ -219,6 +224,165 @@ def normalize_aoi(
     )
 
 
+def _normalize_cache_tag(cache_tag: str | None) -> str | None:
+    """Normaliza una etiqueta de caché para aislar recortes por provincia/AOI."""
+    if cache_tag is None:
+        return None
+    ascii_text = (
+        unicodedata.normalize("NFKD", str(cache_tag))
+        .encode("ascii", "ignore")
+        .decode("ascii")
+    )
+    normalized = re.sub(r"[^a-z0-9_-]+", "_", ascii_text.lower()).strip("_")
+    if not normalized:
+        raise ValueError(f"cache_tag inválido: {cache_tag!r}")
+    return normalized
+
+
+def _cache_suffix(cache_tag: str | None) -> str:
+    """Devuelve ``''`` sin etiqueta o ``'_<tag>'`` con etiqueta normalizada."""
+    tag = _normalize_cache_tag(cache_tag)
+    return "" if tag is None else f"_{tag}"
+
+
+def _bbox_covers(outer: BBox, inner: BBox, *, tol: float = 0.0) -> bool:
+    """Indica si ``outer`` cubre completamente a ``inner`` dentro de ``tol``."""
+    return (
+        outer[0] <= inner[0] + tol
+        and outer[1] <= inner[1] + tol
+        and outer[2] >= inner[2] - tol
+        and outer[3] >= inner[3] - tol
+    )
+
+
+def _format_bbox_tag(bbox: BBox) -> str:
+    """Serializa un bbox ``(minx, miny, maxx, maxy)`` para metadatos."""
+    return ",".join(f"{float(v):.6f}" for v in bbox)
+
+
+def _parse_bbox_tag(raw: str | None) -> BBox | None:
+    """Parsea una etiqueta ``aoi_bbox`` y devuelve ``None`` si falta o es inválida."""
+    if not raw:
+        return None
+    parts = [p.strip() for p in str(raw).split(",")]
+    if len(parts) != 4:
+        return None
+    try:
+        values = tuple(float(p) for p in parts)
+        return _validate_bbox(values)  # type: ignore[arg-type]
+    except ValueError:
+        return None
+
+
+def _raster_covers_aoi(raster_path: Path, aoi: AOILike) -> bool:
+    """Verifica que un ráster en caché cubra el AOI solicitado."""
+    geom_4326, req_bbox = normalize_aoi(aoi, target_crs=CRS_STORAGE)
+    try:
+        with rasterio.open(raster_path) as src:
+            if src.crs is None:
+                return False
+            tagged_bbox = _parse_bbox_tag((src.tags() or {}).get("aoi_bbox"))
+            if tagged_bbox is not None:
+                return _bbox_covers(tagged_bbox, req_bbox, tol=1e-4)
+            geom_src = gpd.GeoSeries([geom_4326], crs=CRS_STORAGE).to_crs(src.crs).iloc[0]
+            req_bounds = tuple(float(v) for v in geom_src.bounds)
+            # rio_mask(crop=True, all_touched=False) conserva los píxeles cuyo centro cae
+            # dentro del polígono: el borde recortado puede quedar hasta ~0.5 píxel dentro.
+            tol = max(abs(float(src.res[0])), abs(float(src.res[1]))) * 0.55 + 1e-6
+            outer_bounds = (
+                float(src.bounds.left),
+                float(src.bounds.bottom),
+                float(src.bounds.right),
+                float(src.bounds.top),
+            )
+            return _bbox_covers(outer_bounds, req_bounds, tol=tol)  # type: ignore[arg-type]
+    except Exception:
+        return False
+
+
+def _vector_cache_meta_path(cache_path: Path) -> Path:
+    """Ruta del sidecar JSON con el bbox AOI del GeoPackage cacheado."""
+    return cache_path.with_name(f"{cache_path.stem}.meta.json")
+
+
+def _save_vector_cache(
+    gdf: gpd.GeoDataFrame,
+    cache_path: Path,
+    bbox: BBox,
+    cache_tag: str | None,
+) -> None:
+    """Guarda un GeoPackage de caché y su sidecar de metadatos AOI."""
+    gdf.to_file(cache_path, driver="GPKG")
+    meta = {
+        "bbox": [float(v) for v in bbox],
+        "cache_tag": _normalize_cache_tag(cache_tag),
+    }
+    _vector_cache_meta_path(cache_path).write_text(
+        json.dumps(meta, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+
+
+def _vector_cache_covers_aoi(cache_path: Path, req_bbox: BBox) -> bool:
+    """Verifica mediante el sidecar ``.meta.json`` que la caché vectorial cubra ``req_bbox``."""
+    meta_path = _vector_cache_meta_path(cache_path)
+    if not meta_path.exists():
+        return False
+    try:
+        payload = json.loads(meta_path.read_text(encoding="utf-8"))
+        raw_bbox = payload.get("bbox")
+        if not isinstance(raw_bbox, list) or len(raw_bbox) != 4:
+            return False
+        cached_bbox = _validate_bbox(tuple(float(v) for v in raw_bbox))  # type: ignore[arg-type]
+    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        return False
+    return _bbox_covers(cached_bbox, req_bbox, tol=1e-4)
+
+
+def _clip_gdf_to_geom(gdf: gpd.GeoDataFrame, geom: BaseGeometry) -> gpd.GeoDataFrame:
+    """Recorta ``gdf`` a ``geom`` usando el índice espacial para evitar intersecciones innecesarias.
+
+    Consulta ``sindex`` con predicado ``intersects`` (la geometría de recorte
+    queda preparada en GEOS), conserva sin tocar los elementos completamente
+    cubiertos por ``geom`` (predicado ``covers``) e intersecta solo los que
+    cruzan el borde.
+    """
+    if gdf.empty or geom is None or geom.is_empty:
+        return gdf.iloc[0:0].reset_index(drop=True)
+    hit_idx = np.sort(np.asarray(gdf.sindex.query(geom, predicate="intersects"), dtype=np.intp))
+    if hit_idx.size == 0:
+        return gdf.iloc[0:0].reset_index(drop=True)
+    covered_idx = np.asarray(gdf.sindex.query(geom, predicate="covers"), dtype=np.intp)
+    covered_mask = (
+        np.isin(hit_idx, covered_idx)
+        if covered_idx.size
+        else np.zeros(hit_idx.size, dtype=bool)
+    )
+    result = gdf.iloc[hit_idx].copy()
+    border_pos = np.flatnonzero(~covered_mask)
+    if border_pos.size:
+        geoms = result.geometry.to_numpy().copy()
+        geoms[border_pos] = shapely.intersection(geoms[border_pos], geom)
+        result = result.set_geometry(gpd.GeoSeries(geoms, index=result.index, crs=gdf.crs))
+        result = result[result.geometry.notna() & ~result.geometry.is_empty]
+    return result.reset_index(drop=True)
+
+
+def _read_and_clip_vector_cache(cache_path: Path, geom_4326: BaseGeometry) -> gpd.GeoDataFrame:
+    """Lee una caché vectorial verificada en ``EPSG:4326`` y la recorta al AOI pedido."""
+    gdf = gpd.read_file(cache_path)
+    if gdf.empty:
+        return _empty_osm_gdf()
+    if gdf.crs is None:
+        gdf = gdf.set_crs(CRS_STORAGE)
+    elif str(gdf.crs) != CRS_STORAGE:
+        gdf = gdf.to_crs(CRS_STORAGE)
+    clipped = _clip_gdf_to_geom(gdf, geom_4326)
+    if clipped.empty:
+        return _empty_osm_gdf()
+    return clipped
+
+
 def clip_raster_to_aoi(
     raster_path: Path | str,
     aoi: AOILike,
@@ -276,15 +440,18 @@ def download_worldpop(
     filename: str | None = None,
     overwrite: bool = False,
     timeout: int = 120,
+    cache_tag: str | None = None,
 ) -> Path:
     """Descarga población WorldPop R2025A 2026 constrained 100 m para Ecuador.
 
     Usa ``WorldPop R2025A_v1 (2026, constrained 100m)`` como fuente primaria
     (GHSL queda como respaldo). Almacena caché local en ``<output_dir>`` (por
     defecto ``get_raw_dir("exposure")``) y escribe de forma atómica con ``.part``.
-    Si se especifica ``aoi``, recorta al polígono y registra metadatos de año
-    y versión en las etiquetas del GeoTIFF resultante.
+    La descarga nacional se comparte; si se especifica ``aoi``, recorta al
+    polígono (aislado por ``cache_tag`` cuando se indica) y registra metadatos
+    de año, versión y ``aoi_bbox`` en las etiquetas del GeoTIFF resultante.
     """
+    tag = _normalize_cache_tag(cache_tag)
     if url is None:
         if dataset not in WORLDPOP_ECU_URLS:
             valid = ", ".join(sorted(WORLDPOP_ECU_URLS))
@@ -317,16 +484,30 @@ def download_worldpop(
     if aoi is None:
         return raw_path
 
-    clipped_path = out_dir / f"{raw_path.stem}_clipped.tif"
-    if overwrite or not clipped_path.exists():
-        wp_tags = {
-            "source": "WorldPop",
-            "year": str(WORLDPOP_YEAR),
-            "version": WORLDPOP_VERSION,
-            "dataset": dataset,
-        }
-        return clip_raster_to_aoi(raw_path, aoi, clipped_path, tags=wp_tags)
-    return clipped_path
+    _, req_bbox = normalize_aoi(aoi, target_crs=CRS_STORAGE)
+    suffix = "" if tag is None else f"_{tag}"
+    clipped_path = out_dir / f"{raw_path.stem}_clipped{suffix}.tif"
+    if clipped_path.exists() and not overwrite:
+        if _raster_covers_aoi(clipped_path, aoi):
+            return clipped_path
+        warnings.warn(
+            f"La caché WorldPop '{clipped_path.name}' no cubre el bbox solicitado "
+            f"{_format_bbox_tag(req_bbox)}; se recalculará desde '{raw_path.name}'. "
+            "Use cache_tag para aislar múltiples provincias.",
+            UserWarning,
+            stacklevel=2,
+        )
+
+    wp_tags = {
+        "source": "WorldPop",
+        "year": str(WORLDPOP_YEAR),
+        "version": WORLDPOP_VERSION,
+        "dataset": dataset,
+        "aoi_bbox": _format_bbox_tag(req_bbox),
+    }
+    if tag is not None:
+        wp_tags["cache_tag"] = tag
+    return clip_raster_to_aoi(raw_path, aoi, clipped_path, tags=wp_tags)
 
 
 def summarize_population(
@@ -532,26 +713,30 @@ def fetch_osm_layer(
     overpass_url: str = OVERPASS_API_URL,
     overwrite: bool = False,
     timeout: int = 180,
+    cache_tag: str | None = None,
 ) -> gpd.GeoDataFrame:
     """Descarga o carga desde caché una capa OSM (escuelas, salud o vías)."""
     if category not in OSM_CATEGORIES:
         valid = ", ".join(OSM_CATEGORIES)
         raise ValueError(f"Categoría OSM no soportada: '{category}'. Opciones: {valid}.")
 
+    tag = _normalize_cache_tag(cache_tag)
+    suffix = "" if tag is None else f"_{tag}"
     geom_4326, bbox = normalize_aoi(aoi, target_crs=CRS_STORAGE)
     out_dir = Path(output_dir) if output_dir is not None else _default_output_dir()
     out_dir.mkdir(parents=True, exist_ok=True)
-    cache_path = out_dir / f"osm_{category}.gpkg"
+    cache_path = out_dir / f"osm_{category}{suffix}.gpkg"
 
     if cache_path.exists() and not overwrite:
-        gdf = gpd.read_file(cache_path)
-        if gdf.empty:
-            return _empty_osm_gdf()
-        if gdf.crs is None:
-            gdf = gdf.set_crs(CRS_STORAGE)
-        elif str(gdf.crs) != CRS_STORAGE:
-            gdf = gdf.to_crs(CRS_STORAGE)
-        return gdf
+        if _vector_cache_covers_aoi(cache_path, bbox):
+            return _read_and_clip_vector_cache(cache_path, geom_4326)
+        warnings.warn(
+            f"La caché OSM '{cache_path.name}' no cubre el bbox solicitado "
+            f"{_format_bbox_tag(bbox)} (o no tiene metadatos AOI); se recalculará. "
+            "Use cache_tag para aislar múltiples provincias.",
+            UserWarning,
+            stacklevel=2,
+        )
 
     query = build_overpass_query(bbox, category, timeout=timeout)
     resp = requests.post(
@@ -564,12 +749,11 @@ def fetch_osm_layer(
     gdf = parse_overpass_response(resp.json(), category)
 
     if not gdf.empty:
-        aoi_gdf = gpd.GeoDataFrame(geometry=[geom_4326], crs=CRS_STORAGE)
-        gdf = gpd.clip(gdf, aoi_gdf).reset_index(drop=True)
+        gdf = _clip_gdf_to_geom(gdf, geom_4326)
         if gdf.empty:
             gdf = _empty_osm_gdf()
 
-    gdf.to_file(cache_path, driver="GPKG")
+    _save_vector_cache(gdf, cache_path, bbox, tag)
     return gdf
 
 
@@ -630,31 +814,36 @@ def fetch_hotosm_layer(
     url: str | None = None,
     overwrite: bool = False,
     timeout: int = 300,
+    cache_tag: str | None = None,
 ) -> gpd.GeoDataFrame:
     """Descarga y recorta una capa OSM de HDX HOTOSM Ecuador (GeoPackage ZIP).
 
-    Evita timeouts y límites de Overpass en provincias completas. Reutiliza la
-    caché ``osm_{category}.gpkg`` en ``output_dir`` (mismo esquema que
-    ``fetch_osm_layer``) salvo que ``overwrite=True``.
+    Evita timeouts y límites de Overpass en provincias completas. El ZIP
+    nacional se comparte en ``output_dir`` y el recorte se guarda en
+    ``osm_{category}[_{cache_tag}].gpkg`` junto a un sidecar ``.meta.json``
+    con el bbox AOI para evitar reutilizaciones silenciosas entre provincias.
     """
     if category not in OSM_CATEGORIES:
         valid = ", ".join(OSM_CATEGORIES)
         raise ValueError(f"Categoría OSM no soportada: '{category}'. Opciones: {valid}.")
 
+    tag = _normalize_cache_tag(cache_tag)
+    suffix = "" if tag is None else f"_{tag}"
     geom_4326, bbox = normalize_aoi(aoi, target_crs=CRS_STORAGE)
     out_dir = Path(output_dir) if output_dir is not None else _default_output_dir()
     out_dir.mkdir(parents=True, exist_ok=True)
-    cache_path = out_dir / f"osm_{category}.gpkg"
+    cache_path = out_dir / f"osm_{category}{suffix}.gpkg"
 
     if cache_path.exists() and not overwrite:
-        gdf = gpd.read_file(cache_path)
-        if gdf.empty:
-            return _empty_osm_gdf()
-        if gdf.crs is None:
-            gdf = gdf.set_crs(CRS_STORAGE)
-        elif str(gdf.crs) != CRS_STORAGE:
-            gdf = gdf.to_crs(CRS_STORAGE)
-        return gdf
+        if _vector_cache_covers_aoi(cache_path, bbox):
+            return _read_and_clip_vector_cache(cache_path, geom_4326)
+        warnings.warn(
+            f"La caché HOTOSM '{cache_path.name}' no cubre el bbox solicitado "
+            f"{_format_bbox_tag(bbox)} (o no tiene metadatos AOI); se recalculará "
+            "desde el ZIP nacional. Use cache_tag para aislar múltiples provincias.",
+            UserWarning,
+            stacklevel=2,
+        )
 
     zip_path = download_hotosm_gpkg(
         category,
@@ -687,7 +876,7 @@ def fetch_hotosm_layer(
 
     if not parts:
         result = _empty_osm_gdf()
-        result.to_file(cache_path, driver="GPKG")
+        _save_vector_cache(result, cache_path, bbox, tag)
         return result
 
     raw_all = gpd.GeoDataFrame(
@@ -698,7 +887,7 @@ def fetch_hotosm_layer(
     raw_all = raw_all[raw_all.geometry.notna() & ~raw_all.geometry.is_empty].copy()
     if raw_all.empty:
         result = _empty_osm_gdf()
-        result.to_file(cache_path, driver="GPKG")
+        _save_vector_cache(result, cache_path, bbox, tag)
         return result
 
     if category == "roads":
@@ -733,7 +922,7 @@ def fetch_hotosm_layer(
 
     if raw_all.empty:
         result = _empty_osm_gdf()
-        result.to_file(cache_path, driver="GPKG")
+        _save_vector_cache(result, cache_path, bbox, tag)
         return result
 
     id_col = "osm_id" if "osm_id" in raw_all.columns else ("id" if "id" in raw_all.columns else None)
@@ -760,12 +949,11 @@ def fetch_hotosm_layer(
         crs=CRS_STORAGE,
     ).drop_duplicates(subset=["osm_id"]).reset_index(drop=True)
 
-    aoi_gdf = gpd.GeoDataFrame(geometry=[geom_4326], crs=CRS_STORAGE)
-    result = gpd.clip(result, aoi_gdf).reset_index(drop=True)
+    result = _clip_gdf_to_geom(result, geom_4326)
     if result.empty:
         result = _empty_osm_gdf()
 
-    result.to_file(cache_path, driver="GPKG")
+    _save_vector_cache(result, cache_path, bbox, tag)
     return result
 
 
@@ -786,8 +974,7 @@ def load_osm_from_file(
 
     if aoi is not None and not gdf.empty:
         geom_4326, _ = normalize_aoi(aoi, target_crs=CRS_STORAGE)
-        aoi_gdf = gpd.GeoDataFrame(geometry=[geom_4326], crs=CRS_STORAGE)
-        gdf = gpd.clip(gdf, aoi_gdf).reset_index(drop=True)
+        gdf = _clip_gdf_to_geom(gdf, geom_4326)
 
     if "category" not in gdf.columns:
         gdf["category"] = category
@@ -911,15 +1098,26 @@ def download_worldcover(
     year: int = 2021,
     stac_url: str = PLANETARY_COMPUTER_STAC_URL,
     overwrite: bool = False,
+    cache_tag: str | None = None,
 ) -> Path:
     """Descarga, mosaica y recorta ESA WorldCover (banda ``map``) para el AOI."""
+    tag = _normalize_cache_tag(cache_tag)
+    suffix = "" if tag is None else f"_{tag}"
     geom_4326, bbox = normalize_aoi(aoi, target_crs=CRS_STORAGE)
     out_dir = Path(output_dir) if output_dir is not None else _default_output_dir()
     out_dir.mkdir(parents=True, exist_ok=True)
-    out_path = out_dir / f"worldcover_{year}.tif"
+    out_path = out_dir / f"worldcover_{year}{suffix}.tif"
 
     if out_path.exists() and not overwrite:
-        return out_path
+        if _raster_covers_aoi(out_path, aoi):
+            return out_path
+        warnings.warn(
+            f"La caché WorldCover '{out_path.name}' no cubre el bbox solicitado "
+            f"{_format_bbox_tag(bbox)}; se recalculará. "
+            "Use cache_tag para aislar múltiples provincias.",
+            UserWarning,
+            stacklevel=2,
+        )
 
     items = search_worldcover_items(aoi, year=year, stac_url=stac_url)
     if not items:
@@ -927,7 +1125,7 @@ def download_worldcover(
             f"No se encontraron tiles de {WORLDCOVER_COLLECTION} ({year}) para bbox {bbox}."
         )
 
-    tmp_mosaic_path = out_dir / f".worldcover_{year}_mosaic_tmp.tif"
+    tmp_mosaic_path = out_dir / f".worldcover_{year}{suffix}_mosaic_tmp.tif"
     try:
         with contextlib.ExitStack() as stack:
             datasets = [
@@ -949,7 +1147,14 @@ def download_worldcover(
         with rasterio.open(tmp_mosaic_path, "w", **meta) as dst:
             dst.write(mosaic)
 
-        clip_raster_to_aoi(tmp_mosaic_path, geom_4326, out_path)
+        wc_tags = {
+            "source": "ESA WorldCover",
+            "year": str(year),
+            "aoi_bbox": _format_bbox_tag(bbox),
+        }
+        if tag is not None:
+            wc_tags["cache_tag"] = tag
+        clip_raster_to_aoi(tmp_mosaic_path, geom_4326, out_path, tags=wc_tags)
     finally:
         if tmp_mosaic_path.exists():
             tmp_mosaic_path.unlink()

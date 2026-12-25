@@ -35,7 +35,7 @@ COLUMNS = {
 
 
 # Los nombres INEC/HDX vienen sin tildes. Corrección explícita por palabra completa
-# (revisada para Manabí); los códigos (``*_codigo``) no cambian.
+# (revisada para Manabí, Guayas y Los Ríos); los códigos (``*_codigo``) no cambian.
 ACCENTED_WORDS = {
     "Abdon": "Abdón", "Calderon": "Calderón", "Rio": "Río", "Placido": "Plácido",
     "Boyaca": "Boyacá", "Junin": "Junín", "America": "América", "Union": "Unión",
@@ -43,6 +43,10 @@ ACCENTED_WORDS = {
     "Bahia": "Bahía", "Caraquez": "Caráquez", "Angel": "Ángel", "Duran": "Durán",
     "Ballen": "Ballén", "Cojimies": "Cojimíes", "Lopez": "López", "Jaramijo": "Jaramijó",
     "Manabi": "Manabí", "Bolivar": "Bolívar", "Charapoto": "Charapotó",
+    # Guayas y Los Ríos (D-013)
+    "Rios": "Ríos", "Samborondon": "Samborondón", "Puna": "Puná", "Lucia": "Lucía", "Simon": "Simón",
+    "Jesus": "Jesús", "Maria": "María", "Fatima": "Fátima", "Jujan": "Juján", "Rendon": "Rendón",
+    "Angeles": "Ángeles",
 }
 _ACCENT_RE = re.compile(r"\b(" + "|".join(ACCENTED_WORDS) + r")\b")
 

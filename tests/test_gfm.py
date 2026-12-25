@@ -120,3 +120,11 @@ def test_mask_to_polygons_area(items):
 def test_build_stack_requires_items():
     with pytest.raises(ValueError):
         gfm.build_stack([], _aoi())
+
+
+def test_read_item_skips_items_without_exclusion_mask():
+    from types import SimpleNamespace
+    from affine import Affine
+    item = SimpleNamespace(id="X", assets={gfm.FLOOD_ASSET: SimpleNamespace(href="no-se-abre.tif")})
+    with pytest.warns(UserWarning, match="sin exclusion_mask"):
+        assert gfm._read_item(item, Affine.identity(), 10, 10, True) is None

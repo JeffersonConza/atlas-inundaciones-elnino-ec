@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import numpy as np
+
 import json
 
 import geopandas as gpd
@@ -63,26 +65,48 @@ def test_summary_from_package(tmp_path):
 
 
 def test_main_parses_arguments(monkeypatch):
-    calls = {}
-    monkeypatch.setattr(pipeline, "run_impact", lambda end, **kw: calls.update(end=end, **kw))
-    monkeypatch.setattr(pipeline, "render_outputs", lambda cards=True: calls.update(cards=cards))
+    calls = {"provs": []}
+    monkeypatch.setattr(pipeline, "run_impact", lambda end, **kw: (calls.update(end=end, **kw), calls["provs"].append(kw["prov"])))
+    monkeypatch.setattr(pipeline, "render_outputs", lambda cards=True, prov="manabi": calls.update(cards=cards))
     monkeypatch.setattr(pipeline, "run_recurrence", lambda end, **kw: calls.update(rec_end=end))
-    monkeypatch.setattr(pipeline, "recurrence_summary", lambda: "rec")
-    monkeypatch.setattr(pipeline, "summary", lambda: "ok")
-    pipeline.main(["--hasta", "2026-12-24", "--sin-fichas", "--usar-cache"])
+    monkeypatch.setattr(pipeline, "recurrence_summary", lambda prov="manabi": "rec")
+    monkeypatch.setattr(pipeline, "summary", lambda prov="manabi": "ok")
+    monkeypatch.setattr(pipeline, "short_summary", lambda provs=None: "corto")
+    pipeline.main(["--hasta", "2026-12-24", "--sin-fichas", "--usar-cache", "--provincias", "manabi,los_rios"])
     assert str(calls["end"]) == "2026-12-24" and calls["cards"] is False and calls["refresh_stack"] is False
-    assert str(calls["rec_end"]) == "2026-12-24"
+    assert str(calls["rec_end"]) == "2026-12-24" and calls["provs"] == ["manabi", "los_rios"]
+
+
+def test_main_rejects_unknown_province(monkeypatch):
+    monkeypatch.setattr(pipeline, "run_impact", lambda *a, **k: pytest.fail("no debía empezar"))
+    with pytest.raises(ValueError):
+        pipeline.main(["--provincias", "manabi,pichincha"])
 
 
 def test_main_summary_is_second_to_last_line(monkeypatch, capsys):
     # La Action toma la penúltima línea del log como resumen del PR
     for name in ("run_impact", "run_recurrence", "render_outputs"):
         monkeypatch.setattr(pipeline, name, lambda *a, **kw: None)
-    monkeypatch.setattr(pipeline, "recurrence_summary", lambda: "rec")
-    monkeypatch.setattr(pipeline, "summary", lambda: "RESUMEN")
+    monkeypatch.setattr(pipeline, "recurrence_summary", lambda prov="manabi": "rec")
+    monkeypatch.setattr(pipeline, "summary", lambda prov="manabi": "ok")
+    monkeypatch.setattr(pipeline, "short_summary", lambda provs=None: "RESUMEN")
     pipeline.main(["--hasta", "2026-12-24"])
     lines = capsys.readouterr().out.strip().splitlines()
     assert lines[-2] == "RESUMEN"
+
+
+def test_short_summary_multiple_provinces(tmp_path):
+    _package(tmp_path)
+    for name in ("manabi_impacto_parroquias.csv", "manabi_impacto_meta.json"):
+        (tmp_path / name.replace("manabi", "los_rios")).write_bytes((tmp_path / name).read_bytes())
+    text = pipeline.short_summary(tmp_path, ["manabi", "los_rios", "guayas"])  # guayas sin datos: se omite
+    assert text.startswith("Corte 2026-12-24: Manabí ") and " · Los Ríos " in text and "Guayas" not in text
+
+    meta = tmp_path / "los_rios_impacto_meta.json"
+    m = json.loads(meta.read_text(encoding="utf-8"))
+    m["fecha_corte"] = "2026-12-20"  # provincia con corte anterior al final: manda la fecha más reciente
+    meta.write_text(json.dumps(m), encoding="utf-8")
+    assert pipeline.short_summary(tmp_path, ["manabi", "los_rios"]).startswith("Corte 2026-12-24: ")
 
 
 def test_recurrence_summary(tmp_path):
@@ -99,12 +123,13 @@ def test_emsr_layer_has_event_columns(monkeypatch, tmp_path):
     zip_path = tmp_path / "x.zip"
     zip_path.write_bytes(b"")
     monkeypatch.setattr(pipeline, "EMSR_COMPLEMENTARIOS",
-                        [{"evento": "EMSR999", "producto": "x.zip", "fecha_imagen": "2026-01-01", "lugar": "X"}])
+                        {"manabi": [{"evento": "EMSR999", "producto": "x.zip", "fecha_imagen": "2026-01-01", "lugar": "X"}]})
     monkeypatch.setattr(pipeline.config, "get_raw_dir", lambda *parts: tmp_path)
     monkeypatch.setattr(pipeline.flood, "read_observed_event", lambda p: flood_polys)
     layer = pipeline.emsr_complementary_layer()
     assert list(layer.columns) == ["evento", "fuente", "fecha_imagen", "geometry"]
     assert layer["evento"].tolist() == ["EMSR999"]
+    assert pipeline.emsr_complementary_layer("los_rios").empty  # provincia sin EMSR
 
 
 def test_figures_changed_ignores_numeric_noise(tmp_path):
@@ -163,15 +188,46 @@ def test_run_recurrence_reuses_cached_stack(monkeypatch, tmp_path):
     from datetime import date
     from types import SimpleNamespace
     cached = SimpleNamespace(fechas=[date(2026, 12, 23)])
-    monkeypatch.setattr(pipeline, "load_parroquias", lambda: "parr")
+    monkeypatch.setattr(pipeline, "load_parroquias", lambda prov="manabi": "parr")
     monkeypatch.setattr(pipeline.gfm, "stack_path", lambda name="manabi": tmp_path / "stack.tif")
     (tmp_path / "stack.tif").write_bytes(b"x")
     monkeypatch.setattr(pipeline.gfm.GfmStack, "load", classmethod(lambda cls, p: cached))
     monkeypatch.setattr(pipeline, "build_or_load_stack", lambda *a, **k: pytest.fail("reconstruyó el acumulado"))
-    monkeypatch.setattr(pipeline.exposure, "download_worldpop", lambda parr: "pop.tif")
+    monkeypatch.setattr(pipeline.exposure, "download_worldpop", lambda parr, **kw: "pop.tif")
     seen = {}
     monkeypatch.setattr(pipeline.recurrence, "compute_recurrence",
                         lambda stack, parr, population_raster: (seen.update(stack=stack), ("t", "p"))[1])
     monkeypatch.setattr(pipeline.recurrence, "write_package", lambda *a, **k: {})
     pipeline.run_recurrence(date(2026, 12, 28), out_dir=tmp_path)
     assert seen["stack"] is cached
+
+
+def test_any_figures_changed_with_directory(tmp_path):
+    prev, cur = tmp_path / "prev", tmp_path / "cur"
+    prev.mkdir(); cur.mkdir()
+    df = pd.DataFrame({"parroquia_codigo": ["A"], "area_inundada_km2": [1.0]})
+    for prov in ("manabi", "guayas"):
+        df.to_csv(prev / f"{prov}_impacto_parroquias.csv", index=False)
+        df.to_csv(cur / f"{prov}_impacto_parroquias.csv", index=False)
+    assert pipeline.any_figures_changed(prev, cur) is False
+    df.assign(area_inundada_km2=[2.0]).to_csv(cur / "guayas_impacto_parroquias.csv", index=False)
+    assert pipeline.any_figures_changed(prev, cur) is True
+    df.to_csv(cur / "guayas_impacto_parroquias.csv", index=False)
+    df.to_csv(cur / "los_rios_impacto_parroquias.csv", index=False)  # provincia nueva → cambio
+    assert pipeline.any_figures_changed(prev, cur) is True
+
+
+def test_exposure_cache_kwargs():
+    assert pipeline._exposure_kwargs("manabi") == {}
+    assert pipeline._exposure_kwargs("guayas") == {"cache_tag": "guayas"}
+
+
+def test_split_persistent_excludes_paddy_like_pixels():
+    from types import SimpleNamespace
+    flood = np.array([[0, 1, 6, 2]], dtype="uint16")   # días inundados
+    sens = np.array([[12, 12, 12, 12]], dtype="uint16")  # días sensibles
+    stack = SimpleNamespace(flood_days=flood, sens_days=sens, max_extent=flood > 0)
+    inside = np.array([[True, True, True, False]])
+    impacto, persist = pipeline.split_persistent(stack, inside)
+    assert impacto.tolist() == [[False, True, False, False]]  # 6/12 = 50 % → persistente; col 3 fuera
+    assert persist.tolist() == [[False, False, True, False]]

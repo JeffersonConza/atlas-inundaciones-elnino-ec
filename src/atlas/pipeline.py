@@ -14,11 +14,15 @@ Salidas (versionadas, para revisión humana antes de difundir):
 - ``data/processed/manabi_recurrencia_parroquias.csv``, ``manabi_recurrencia.gpkg``,
   ``manabi_recurrencia_meta.json`` (MVP 2, ``D-004``)
 - ``docs/data/`` (tablas + meta) y ``docs/fichas/`` (22 fichas PNG/PDF)
+
+Varias provincias (``D-013``, ``config.PROVINCIAS``): mismos archivos con el prefijo de cada una
+(``guayas_impacto_parroquias.csv``…) y salidas web en ``docs/data/<prov>/`` y ``docs/fichas/<prov>/``.
 """
 
 from __future__ import annotations
 
 import argparse
+import gc
 import json
 import shutil
 import time
@@ -33,13 +37,34 @@ from rasterio import features
 
 from atlas import config, exposure, flood, gfm, impact, recurrence
 
-# Delineaciones EMSR de inundación dentro de Manabí que se suman a GFM (D-011)
-EMSR_COMPLEMENTARIOS = [
-    {"evento": "EMSR939", "producto": "EMSR939_AOI01_DEL_PRODUCT_v1.zip", "fecha_imagen": "2026-12-08",
-     "lugar": "San Vicente"},
-]
+# Delineaciones EMSR de inundación que se suman a GFM en cada provincia (D-011, D-013)
+EMSR_COMPLEMENTARIOS: dict[str, list[dict[str, str]]] = {
+    "manabi": [
+        {"evento": "EMSR939", "producto": "EMSR939_AOI01_DEL_PRODUCT_v1.zip", "fecha_imagen": "2026-12-08",
+         "lugar": "San Vicente"},
+    ],
+    "guayas": [
+        {"evento": "EMSR936", "producto": "EMSR936_AOI01_DEL_PRODUCT_v1.zip", "fecha_imagen": "2026-11-17",
+         "lugar": "Milagro"},
+        {"evento": "EMSR936", "producto": "EMSR936_AOI01_DEL_MONIT01_v1.zip", "fecha_imagen": "2026-11-18",
+         "lugar": "Milagro (monitoreo)"},
+    ],
+    "los_rios": [],
+}
+PROV = config.DEFAULT_PROVINCIA
 VALIDATION_FILE = "validacion_t20_gfm_emsr.json"
 ETIQUETA_ALCANCE = "Mínimo detectado por radar en llanuras (+ EMSR complementario)"
+ETIQUETA_ALCANCE_SIN_EMSR = "Mínimo detectado por radar en llanuras"
+
+
+def split_persistent(stack: gfm.GfmStack, inside: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Separa la extensión máxima en (inundación para el impacto, zonas persistentes excluidas).
+
+    Persistente = clase 3 de ``D-004`` (agua en ≥50 % de las pasadas sensibles): se comporta como
+    arrozal con riego o humedal, no como inundación episódica (decisión del usuario, ``D-013``).
+    """
+    persistent = (recurrence.classify(stack.flood_days, stack.sens_days) == 3) & inside
+    return stack.max_extent & inside & ~persistent, persistent
 
 
 @dataclass
@@ -51,33 +76,69 @@ class ExposureInputs:
     roads: gpd.GeoDataFrame
 
 
-def load_parroquias() -> gpd.GeoDataFrame:
-    """Parroquias versionadas en el repo (``data/processed``, con tildes)."""
-    return gpd.read_file(config.PROJECT_ROOT / "data" / "processed" / "manabi_parroquias.gpkg")
+def _processed_root() -> Path:
+    return config.PROJECT_ROOT / "data" / "processed"
 
 
-def load_baseline() -> pd.DataFrame:
-    return pd.read_csv(
-        config.PROJECT_ROOT / "data" / "processed" / "manabi_exposicion_base.csv",
-        dtype={"parroquia_codigo": str, "canton_codigo": str, "provincia_codigo": str},
-    )
+def load_parroquias(prov: str = PROV) -> gpd.GeoDataFrame:
+    """Parroquias versionadas en el repo (``data/processed/<prov>_parroquias.gpkg``, con tildes).
+
+    Si aún no existen (provincia nueva), se generan desde los límites INEC/HDX y se guardan.
+    """
+    path = _processed_root() / f"{prov}_parroquias.gpkg"
+    if not path.exists():
+        from atlas import boundaries
+
+        parr = boundaries.load_parroquias(config.provincia(prov)["codigo"])
+        parr.to_file(path, layer=f"{prov}_parroquias", driver="GPKG")
+    return gpd.read_file(path)
 
 
-def prepare_exposure(parroquias: gpd.GeoDataFrame) -> ExposureInputs:
+def _exposure_kwargs(prov: str) -> dict:
+    """Caché de exposición por provincia (T-81): Manabí conserva los nombres de archivo actuales."""
+    return {} if prov == "manabi" else {"cache_tag": prov}
+
+
+def prepare_exposure(parroquias: gpd.GeoDataFrame, prov: str = PROV) -> ExposureInputs:
     """Descarga (o reutiliza la caché de ``data/raw/exposure``) las capas de exposición."""
+    kw = _exposure_kwargs(prov)
     return ExposureInputs(
-        population_raster=exposure.download_worldpop(parroquias),
-        worldcover_raster=exposure.download_worldcover(parroquias, year=2021),
-        schools=exposure.fetch_hotosm_layer(parroquias, "schools"),
-        health=exposure.fetch_hotosm_layer(parroquias, "health"),
-        roads=exposure.fetch_hotosm_layer(parroquias, "roads"),
+        population_raster=exposure.download_worldpop(parroquias, **kw),
+        worldcover_raster=exposure.download_worldcover(parroquias, year=2021, **kw),
+        schools=exposure.fetch_hotosm_layer(parroquias, "schools", **kw),
+        health=exposure.fetch_hotosm_layer(parroquias, "health", **kw),
+        roads=exposure.fetch_hotosm_layer(parroquias, "roads", **kw),
     )
 
 
-def emsr_complementary_layer() -> gpd.GeoDataFrame:
-    """Polígonos de inundación (sin deslizamientos) de ``EMSR_COMPLEMENTARIOS``; descarga si falta."""
+BASE_COLS = ["parroquia_codigo", "parroquia", "canton_codigo", "canton", "provincia_codigo", "provincia", "area_km2"]
+
+
+def build_baseline(prov: str, parroquias: gpd.GeoDataFrame, exp: ExposureInputs | None = None) -> pd.DataFrame:
+    """Línea base de exposición por parroquia (misma receta que ``notebooks/01_exposicion_manabi``)."""
+    exp = exp or prepare_exposure(parroquias, prov)
+    df = exposure.summarize_exposure_by_zone(
+        parroquias, population_raster=exp.population_raster, worldcover_raster=exp.worldcover_raster,
+        schools=exp.schools, health=exp.health, roads=exp.roads, id_col="parroquia_codigo",
+    )
+    base = parroquias[BASE_COLS].merge(df.reset_index(), on="parroquia_codigo", how="left")
+    if not (base["population"].fillna(0) > 0).mean() > 0.9:
+        raise ValueError(f"Línea base de {prov}: más del 10 % de parroquias sin población; ¿caché de otra provincia?")
+    base.to_csv(_processed_root() / f"{prov}_exposicion_base.csv", index=False, encoding="utf-8")
+    return base
+
+
+def load_baseline(prov: str = PROV, parroquias: gpd.GeoDataFrame | None = None) -> pd.DataFrame:
+    path = _processed_root() / f"{prov}_exposicion_base.csv"
+    if not path.exists():
+        build_baseline(prov, parroquias if parroquias is not None else load_parroquias(prov))
+    return pd.read_csv(path, dtype={"parroquia_codigo": str, "canton_codigo": str, "provincia_codigo": str})
+
+
+def emsr_complementary_layer(prov: str = PROV) -> gpd.GeoDataFrame:
+    """Polígonos de inundación (sin deslizamientos) de ``EMSR_COMPLEMENTARIOS[prov]``; descarga si falta."""
     frames = []
-    for spec in EMSR_COMPLEMENTARIOS:
+    for spec in EMSR_COMPLEMENTARIOS.get(prov, []):
         zip_path = config.get_raw_dir("emsr", spec["evento"]) / spec["producto"]
         if not zip_path.exists():
             products = flood.list_products(flood.get_activation(spec["evento"]))
@@ -98,15 +159,15 @@ def emsr_complementary_layer() -> gpd.GeoDataFrame:
 
 
 def build_or_load_stack(parroquias: gpd.GeoDataFrame, end: date, *, refresh: bool = True,
-                        progress: bool = False) -> gfm.GfmStack:
+                        progress: bool = False, prov: str = PROV) -> gfm.GfmStack:
     """Acumulado GFM desde ``config.START_DATE`` hasta ``end``; caché en ``data/raw/gfm``."""
-    path = gfm.stack_path("manabi")
+    path = gfm.stack_path(prov)
     if path.exists() and not refresh:
         stack = gfm.GfmStack.load(path)
         if stack.fechas and stack.fechas[-1] >= end:
             return stack
     items = gfm.search_items(parroquias, config.START_DATE, end)
-    gfm.items_table(items).to_csv(config.get_raw_dir("gfm") / "manabi_items.csv", index=False)
+    gfm.items_table(items).to_csv(config.get_raw_dir("gfm") / f"{prov}_items.csv", index=False)
     stack = gfm.build_stack(items, parroquias, progress=progress)
     stack.save(path)
     return stack
@@ -135,27 +196,37 @@ def validation_note(path: Path) -> str:
 
 
 def run_impact(end: date, *, refresh_stack: bool = True, progress: bool = False,
-               out_dir: Path | None = None) -> dict[str, Path]:
-    """Calcula y escribe el paquete D-009/D-011 de Manabí con corte ``end``."""
-    out_dir = out_dir or config.PROJECT_ROOT / "data" / "processed"
-    parr = load_parroquias()
-    base = load_baseline()
-    stack = build_or_load_stack(parr, end, refresh=refresh_stack, progress=progress)
+               out_dir: Path | None = None, prov: str = PROV) -> dict[str, Path]:
+    """Calcula y escribe el paquete D-009/D-011 de una provincia con corte ``end``."""
+    out_dir = out_dir or _processed_root()
+    nombre = config.provincia(prov)["nombre"]
+    parr = load_parroquias(prov)
+    exp = prepare_exposure(parr, prov)
+    base_path = _processed_root() / f"{prov}_exposicion_base.csv"
+    if not base_path.exists():
+        build_baseline(prov, parr, exp)
+    base = load_baseline(prov)
+    stack = build_or_load_stack(parr, end, refresh=refresh_stack, progress=progress, prov=prov)
 
     inside = features.rasterize(
         [(g, 1) for g in parr.to_crs(stack.crs).geometry], out_shape=stack.flood_days.shape,
         transform=stack.transform, dtype="uint8",
     ).astype(bool)
-    flood_gfm = gfm.mask_to_polygons(stack.max_extent & inside, stack.transform, stack.crs).assign(fuente="GFM")
-    emsr = emsr_complementary_layer()
+    flood_mask, persistent_mask = split_persistent(stack, inside)
+    persistent_km2 = float(persistent_mask.sum()) * gfm.PIXEL_SIZE**2 / 1e6
+    persistentes = gfm.mask_to_polygons(persistent_mask, stack.transform, stack.crs).to_crs(config.CRS_STORAGE)
+    persistentes = persistentes[["geometry"]].assign(clase="persistente (posible arrozal/humedal)")
+    del persistent_mask
+    flood_gfm = gfm.mask_to_polygons(flood_mask, stack.transform, stack.crs).assign(fuente="GFM")
+    del flood_mask
+    emsr = emsr_complementary_layer(prov)
     flood_all = pd.concat([flood_gfm[["fuente", "geometry"]], emsr[["fuente", "geometry"]]], ignore_index=True)
 
     zonal = gfm.zonal_stats(stack, parr)
     zonal.rename_axis("parroquia_codigo").reset_index().to_csv(
-        out_dir / "manabi_gfm_cobertura.csv", index=False, encoding="utf-8"
+        out_dir / f"{prov}_gfm_cobertura.csv", index=False, encoding="utf-8"
     )
 
-    exp = prepare_exposure(parr)
     table, flood_layer = impact.compute_impact(
         parr, flood_all, base,
         population_raster=exp.population_raster, worldcover_raster=exp.worldcover_raster,
@@ -163,14 +234,16 @@ def run_impact(end: date, *, refresh_stack: bool = True, progress: bool = False,
         observed=zonal["pct_area_observada"], n_observaciones=zonal["n_observaciones"],
         sensible=zonal["pct_area_sensible"],
     )
-    eventos = " + ".join(s["evento"] for s in EMSR_COMPLEMENTARIOS)
+    specs = EMSR_COMPLEMENTARIOS.get(prov, [])
+    eventos = " + ".join(dict.fromkeys(s["evento"] for s in specs))
     flood_layer["fuente"] = f"GFM + {eventos}" if eventos else "GFM"
 
     area = parr.set_index("parroquia_codigo")["area_km2"]
     pct_sens = float((zonal["pct_area_sensible"] * area).sum() / area.sum())
     emsr_txt = "; ".join(f"{s['evento']} ({s['lugar']}, inundación, imagen {s['fecha_imagen']})"
-                         for s in EMSR_COMPLEMENTARIOS)
+                         for s in specs)
     meta = {
+        "provincia": nombre,
         "fecha_inicio": config.START_DATE.isoformat(),
         "fecha_corte": str(stack.fechas[-1]) if stack.fechas else end.isoformat(),
         "fuente_inundacion": "Copernicus GFM (ensemble_flood_extent, EODC STAC)"
@@ -185,51 +258,57 @@ def run_impact(end: date, *, refresh_stack: bool = True, progress: bool = False,
         "nota_validacion": validation_note(out_dir / VALIDATION_FILE),
         "aviso": config.DISCLAIMER,
         "sintetico": False,
-        "etiqueta_alcance": ETIQUETA_ALCANCE,
+        "etiqueta_alcance": ETIQUETA_ALCANCE if specs else ETIQUETA_ALCANCE_SIN_EMSR,
+        "criterio_persistentes": "Excluidas del impacto las zonas con agua en ≥50 % de las pasadas sensibles "
+                                 "(clase persistente de D-004; posibles arrozales o humedales, D-013)",
+        "zonas_persistentes_excluidas_km2": round(persistent_km2, 2),
         "criterio_cobertura": "cobertura_baja = pct_area_sensible < 50 % (D-011)",
         "pct_area_sensible_provincia": round(pct_sens, 1),
         "nota_cobertura": (
-            f"GFM solo puede detectar inundación en el {pct_sens:.1f} % del área de Manabí".replace(".", ",")
+            f"GFM solo puede detectar inundación en el {pct_sens:.1f} % del área de {nombre}".replace(".", ",")
             + " (fuera de su máscara de exclusión: relieve alto sobre el drenaje, vegetación densa, zonas "
             "urbanas, sombra de radar); por eso las parroquias con menos del 50 % de área sensible se marcan "
-            "con cobertura baja. pct_area_observada (al menos una pasada válida) se conserva. Los polígonos de "
-            "inundación EMSR se suman como capa complementaria (capa inundacion_emsr). Detalle por parroquia "
-            "en manabi_gfm_cobertura.csv."
+            "con cobertura baja. pct_area_observada (al menos una pasada válida) se conserva. "
+            + ("Los polígonos de inundación EMSR se suman como capa complementaria (capa inundacion_emsr). "
+               if specs else "")
+            + f"Detalle por parroquia en {prov}_gfm_cobertura.csv."
         ),
-        "capas_gpkg": [impact.LAYER_PARROQUIAS, impact.LAYER_FLOOD, impact.LAYER_EMSR],
-        "limitaciones": impact.LIMITACIONES + [impact.LIMITACION_SENSIBLE],
+        "capas_gpkg": [impact.LAYER_PARROQUIAS, impact.LAYER_FLOOD, impact.LAYER_EMSR, impact.LAYER_PERSISTENTES],
+        "limitaciones": impact.LIMITACIONES + [impact.LIMITACION_SENSIBLE, impact.LIMITACION_PERSISTENTE],
     }
-    return impact.write_package(table, flood_layer, meta, out_dir, extra_layers={impact.LAYER_EMSR: emsr})
+    return impact.write_package(table, flood_layer, meta, out_dir, prefix=f"{prov}_impacto",
+                                extra_layers={impact.LAYER_EMSR: emsr, impact.LAYER_PERSISTENTES: persistentes})
 
 
-def run_recurrence(end: date, *, refresh_stack: bool = False, out_dir: Path | None = None) -> dict[str, Path]:
+def run_recurrence(end: date, *, refresh_stack: bool = False, out_dir: Path | None = None,
+                   prov: str = PROV) -> dict[str, Path]:
     """Recurrencia por parroquia (MVP 2, ``D-004``) sobre el mismo acumulado GFM del corte."""
-    out_dir = out_dir or config.PROJECT_ROOT / "data" / "processed"
-    parr = load_parroquias()
-    path = gfm.stack_path("manabi")
+    out_dir = out_dir or _processed_root()
+    parr = load_parroquias(prov)
+    path = gfm.stack_path(prov)
     if not refresh_stack and path.exists():
         # run_impact acaba de construir el acumulado del corte: se reutiliza tal cual
         # (su última pasada suele ser anterior a ``end``, así que no se compara con ``end``)
         stack = gfm.GfmStack.load(path)
     else:
-        stack = build_or_load_stack(parr, end, refresh=refresh_stack)
-    population = exposure.download_worldpop(parr)  # solo hace falta la población
+        stack = build_or_load_stack(parr, end, refresh=refresh_stack, prov=prov)
+    population = exposure.download_worldpop(parr, **_exposure_kwargs(prov))  # solo hace falta la población
     table, polygons = recurrence.compute_recurrence(stack, parr, population_raster=population)
     meta = {
-        "provincia": "Manabí",
+        "provincia": config.provincia(prov)["nombre"],
         "fecha_inicio": config.START_DATE.isoformat(),
         "fecha_corte": str(stack.fechas[-1]) if stack.fechas else end.isoformat(),
         "n_dias_observacion": int(len(stack.fechas)),
         "fuente_inundacion": "Copernicus GFM (ensemble_flood_extent + exclusion_mask, EODC STAC)",
         "fuente_poblacion": "WorldPop Global2 R2025A 2026, 100 m constrained",
     }
-    return recurrence.write_package(table, polygons, meta, out_dir)
+    return recurrence.write_package(table, polygons, meta, out_dir, prefix=prov)
 
 
-def recurrence_summary(processed_dir: Path | None = None) -> str:
+def recurrence_summary(processed_dir: Path | None = None, prov: str = PROV) -> str:
     """Una línea con los totales de recurrencia (para el log)."""
-    processed_dir = processed_dir or config.PROJECT_ROOT / "data" / "processed"
-    path = processed_dir / "manabi_recurrencia_parroquias.csv"
+    processed_dir = processed_dir or _processed_root()
+    path = processed_dir / f"{prov}_recurrencia_parroquias.csv"
     if not path.exists():
         return ""
     t = pd.read_csv(path)
@@ -248,33 +327,42 @@ def recurrence_summary(processed_dir: Path | None = None) -> str:
 
 
 def render_outputs(processed_dir: Path | None = None, docs_dir: Path | None = None,
-                   cards: bool = True) -> dict[str, object]:
-    """Tablas y meta para la web (``docs/data``) y fichas cantonales (``docs/fichas``) con ``atlas.report``."""
+                   cards: bool = True, prov: str = PROV) -> dict[str, object]:
+    """Tablas y meta para la web y fichas cantonales con ``atlas.report``.
+
+    Manabí escribe en ``docs/data`` y ``docs/fichas`` (como hasta ahora); las demás provincias en
+    ``docs/data/<prov>/`` y ``docs/fichas/<prov>/``. Las capas GeoJSON del mapa web por ahora solo
+    se generan para Manabí: el portal multiprovincia es T-83 (agy).
+    """
     from atlas import report
 
-    processed_dir = processed_dir or config.PROJECT_ROOT / "data" / "processed"
+    processed_dir = processed_dir or _processed_root()
     docs_dir = docs_dir or config.PROJECT_ROOT / "docs"
-    parroquias, flood_gdf, meta = report.load_impact_package(processed_dir)
-    emsr_gdf = report.load_emsr_layer(processed_dir)
-    data_dir = docs_dir / "data"
-    out = {"tablas": report.export_summary_tables(parroquias, data_dir, meta)}
-    # Capas GeoJSON del mapa Leaflet: se regeneran junto con las cifras (T-40)
-    out["geojson"] = report.export_web_geometries(parroquias, data_dir, flood_gdf=flood_gdf, emsr_gdf=emsr_gdf)
-    validation_file = processed_dir / VALIDATION_FILE
-    if validation_file.exists():
-        out["validacion"] = Path(shutil.copy2(validation_file, data_dir / VALIDATION_FILE))
+    prefix = f"{prov}_impacto"
+    parroquias, flood_gdf, meta = report.load_impact_package(processed_dir, prefix=prefix)
+    emsr_gdf = report.load_emsr_layer(processed_dir, prefix=prefix)
+    main_prov = prov == "manabi"
+    data_dir = docs_dir / "data" if main_prov else docs_dir / "data" / prov
+    cards_dir = docs_dir / "fichas" if main_prov else docs_dir / "fichas" / prov
+    out = {"tablas": report.export_summary_tables(parroquias, data_dir, meta, meta_filename=f"{prefix}_meta.json")}
+    if main_prov:
+        # Capas GeoJSON del mapa Leaflet: se regeneran junto con las cifras (T-40)
+        out["geojson"] = report.export_web_geometries(parroquias, data_dir, flood_gdf=flood_gdf, emsr_gdf=emsr_gdf)
+        validation_file = processed_dir / VALIDATION_FILE
+        if validation_file.exists():
+            out["validacion"] = Path(shutil.copy2(validation_file, data_dir / VALIDATION_FILE))
     if cards:
         out["fichas"] = report.generate_all_canton_cards(
-            parroquias, meta, docs_dir / "fichas", flood_gdf=flood_gdf, emsr_gdf=emsr_gdf,
+            parroquias, meta, cards_dir, flood_gdf=flood_gdf, emsr_gdf=emsr_gdf,
         )
     return out
 
 
-def summary(processed_dir: Path | None = None) -> str:
-    """Totales de Manabí en texto (para el log y la descripción del PR)."""
-    processed_dir = processed_dir or config.PROJECT_ROOT / "data" / "processed"
-    t = pd.read_csv(processed_dir / "manabi_impacto_parroquias.csv")
-    m = json.loads((processed_dir / "manabi_impacto_meta.json").read_text(encoding="utf-8"))
+def summary(processed_dir: Path | None = None, prov: str = PROV) -> str:
+    """Totales de una provincia en texto (para el log y la descripción del PR)."""
+    processed_dir = processed_dir or _processed_root()
+    t = pd.read_csv(processed_dir / f"{prov}_impacto_parroquias.csv")
+    m = json.loads((processed_dir / f"{prov}_impacto_meta.json").read_text(encoding="utf-8"))
     s = t[["area_inundada_km2", "poblacion_expuesta", "escuelas_expuestas", "salud_expuestos",
            "vias_expuestas_km", "cultivos_expuestos_ha"]].sum()
     def num(x: float, d: int = 0) -> str:  # 1 234,5 (formato es-EC)
@@ -310,26 +398,64 @@ def figures_changed(previous_csv: Path | str, current_csv: Path | str, tol: floa
     return not np.allclose(a, b, rtol=tol, atol=tol, equal_nan=True)
 
 
+def any_figures_changed(previous: Path | str, current_dir: Path | None = None) -> bool:
+    """``previous`` es un CSV (Manabí, compatibilidad) o una carpeta con ``<prov>_impacto_parroquias.csv``.
+
+    Hay cambios si alguna provincia actual difiere de su versión anterior o no tenía versión anterior.
+    """
+    current_dir = current_dir or _processed_root()
+    previous = Path(previous)
+    if previous.is_file() or not previous.exists():
+        return figures_changed(previous, current_dir / "manabi_impacto_parroquias.csv")
+    currents = sorted(current_dir.glob("*_impacto_parroquias.csv"))
+    return any(figures_changed(previous / cur.name, cur) for cur in currents)
+
+
+def short_summary(processed_dir: Path | None = None, provs: list[str] | None = None) -> str:
+    """Una línea con todas las provincias: área inundada y población expuesta (título y cuerpo del PR)."""
+    processed_dir = processed_dir or _processed_root()
+    parts, cortes = [], []
+    for prov in provs or [PROV]:
+        path = processed_dir / f"{prov}_impacto_parroquias.csv"
+        if not path.exists():
+            continue
+        t = pd.read_csv(path)
+        cortes.append(json.loads((processed_dir / f"{prov}_impacto_meta.json").read_text(encoding="utf-8"))["fecha_corte"])
+        area = f"{t.area_inundada_km2.sum():.2f}".replace(".", ",")
+        pob = f"{t.poblacion_expuesta.sum():,.0f}".replace(",", " ")
+        parts.append(f"{config.provincia(prov)['nombre']} {area} km², {pob} hab.")
+    return f"Corte {max(cortes)}: " + " · ".join(parts) if parts else ""
+
+
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description="Actualiza el atlas de inundaciones de Manabí.")
+    parser = argparse.ArgumentParser(description="Actualiza el atlas de inundaciones por provincia (D-013).")
     parser.add_argument("--hasta", type=date.fromisoformat, default=date.today(), help="Fecha de corte (AAAA-MM-DD)")
     parser.add_argument("--sin-fichas", action="store_true", help="No regenerar las fichas PNG/PDF")
     parser.add_argument("--usar-cache", action="store_true", help="Reutilizar el acumulado GFM si ya cubre el corte")
-    parser.add_argument("--comparar", metavar="CSV_ANTERIOR",
-                        help="Solo compara: código 0 si las cifras cambiaron respecto a CSV_ANTERIOR, 2 si no (1 = error)")
+    parser.add_argument("--provincias", default=",".join(config.PROVINCIAS),
+                        help=f"Claves separadas por coma (por defecto todas: {','.join(config.PROVINCIAS)})")
+    parser.add_argument("--comparar", metavar="ANTERIOR",
+                        help="Solo compara con un CSV o carpeta de CSV anteriores: código 0 si cambiaron, 2 si no (1 = error)")
     args = parser.parse_args(argv)
     if args.comparar:
-        current = config.PROJECT_ROOT / "data" / "processed" / "manabi_impacto_parroquias.csv"
-        changed = figures_changed(args.comparar, current)
+        changed = any_figures_changed(args.comparar)
         print("Cifras de impacto con cambios." if changed else "Sin cambios en las cifras de impacto.")
         raise SystemExit(0 if changed else 2)
 
+    provs = [p.strip() for p in args.provincias.split(",") if p.strip()]
+    for prov in provs:
+        config.provincia(prov)  # error claro antes de empezar si la clave no existe
     t0 = time.time()
-    run_impact(args.hasta, refresh_stack=not args.usar_cache, progress=True)
-    run_recurrence(args.hasta)  # reutiliza el acumulado recién construido
-    render_outputs(cards=not args.sin_fichas)
-    print(recurrence_summary())
-    print(summary())  # penúltima línea: la Action la usa como resumen del PR
+    for prov in provs:
+        print(f"== {config.provincia(prov)['nombre']} ==", flush=True)
+        run_impact(args.hasta, refresh_stack=not args.usar_cache, progress=True, prov=prov)
+        run_recurrence(args.hasta, prov=prov)  # reutiliza el acumulado recién construido
+        render_outputs(cards=not args.sin_fichas, prov=prov)
+        gc.collect()  # libera el acumulado antes de la siguiente provincia (memoria acotada)
+    for prov in provs:
+        print(f"{config.provincia(prov)['nombre']}: {summary(prov=prov)}")
+        print(f"{config.provincia(prov)['nombre']}: {recurrence_summary(prov=prov)}")
+    print(short_summary(provs=provs))  # penúltima línea: la Action la usa como resumen del PR
     print(f"Listo en {(time.time() - t0) / 60:.1f} min. {config.DISCLAIMER}")
 
 

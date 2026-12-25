@@ -85,3 +85,13 @@ Formato: contexto → decisión → consecuencias. Estado: ABIERTA / CERRADA.
   2. GitHub Action `.github/workflows/actualizacion-semanal.yml`: lunes 12:00 UTC (07:00 Ecuador) y manual (`workflow_dispatch`). Corre pruebas, rehace el atlas y abre un PR en una rama `auto/actualizacion-AAAA-MM-DD`.
   3. **Nada se publica solo:** el PR lo revisa el usuario (fichas y cifras) y lo mezcla manualmente; la difusión sigue `AGENTS.md` §4 (aviso, sin contradecir a la SNGR, envío previo a la SNGR).
 - **Consecuencias:** las ramas `auto/*` son las únicas creadas por un bot. Requiere activar en GitHub *Settings → Actions → General → "Allow GitHub Actions to create and approve pull requests"*. Usa minutos de Actions del repo privado (~15 min/semana).
+
+### `D-013` — Atlas multiprovincia: Guayas y Los Ríos
+- **Estado:** EN CURSO (T-80, elegido por el usuario el 2026-12-25)
+- **Decisión:** el mismo método de Manabí (`D-009`, `D-011`, `D-004`) se aplica por provincia, con el registro `config.PROVINCIAS` (`manabi` EC13, `guayas` EC09, `los_rios` EC12). Cada provincia se procesa por separado (memoria acotada) y sus archivos llevan su clave como prefijo (`guayas_impacto_parroquias.csv`…). Manabí conserva sus nombres y rutas actuales.
+- **EMSR complementario:** Guayas suma los polígonos de inundación de EMSR936 (Milagro: delineación Sentinel-1 del 17-nov y monitoreo TerraSAR-X del 18-nov); Los Ríos no tiene activación EMS por ahora.
+- **Exposición:** misma receta de `notebooks/01_exposicion_manabi` (`pipeline.build_baseline`), con cachés por provincia (`cache_tag`, T-81) y una verificación que aborta si más del 10 % de las parroquias queda sin población.
+- **Arrozales (decisión del usuario, 2026-12-25):** con datos al 23–24 de diciembre, GFM marcaba 876 km² en Guayas y 543 km² en Los Ríos (Manabí 23 km²), sobre todo en *humedal herbáceo* y *cultivos* de WorldCover: probablemente arrozales inundados por riego para la siembra de diciembre. **Se excluyen del impacto las zonas persistentes** (agua en ≥50 % de las pasadas sensibles, clase 3 de `D-004`; `pipeline.split_persistent`) en todas las provincias; se guardan aparte en la capa `zonas_persistentes` del `.gpkg`, con `zonas_persistentes_excluidas_km2` en el meta y una limitación nueva (`impact.LIMITACION_PERSISTENTE`) que advierte que en zonas arroceras parte del área restante aún puede ser riego.
+- **Etiqueta de alcance:** "(+ EMSR complementario)" solo cuando la provincia tiene EMSR; Los Ríos usa "Mínimo detectado por radar en llanuras".
+- **GFM sin máscara:** los ítems sin `exclusion_mask` (7 de 715) se descartan con aviso (`gfm._read_item`).
+- **Web y fichas:** salidas en `docs/data/<prov>/` y `docs/fichas/<prov>/`; el portal multiprovincia es T-83 (agy).
