@@ -213,3 +213,12 @@ def test_whatsapp_audio_gallery_assets_and_markup() -> None:
     assert "Voz generada con inteligencia artificial" in app_js
     assert "Descargar MP3" in app_js
     assert "autoplay" not in app_js.lower()
+
+
+def test_basemaps_use_esri_canvas_without_carto() -> None:
+    repo_root = Path(__file__).resolve().parent.parent
+    app_js = (repo_root / "docs" / "app.js").read_text(encoding="utf-8")
+    assert "basemaps.cartocdn.com" not in app_js
+    assert "Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}" in app_js
+    assert "Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}" in app_js
+    assert "maxZoom: 16" in app_js
