@@ -318,3 +318,28 @@ def test_render_outputs_skips_cards_when_nothing_changed(tmp_path, monkeypatch):
     assert called == []
     pipeline.render_outputs(processed, tmp_path / "docs", cards=True, cantons=["C"])
     assert called == [["C"]]
+
+
+def _rec_csv(path, recurrente, media=(10.0, 20.0, 30.0)):
+    pd.DataFrame({"parroquia_codigo": ["A", "B", "D"], "parroquia": ["A", "B", "D"], "canton": ["C1", "C1", "C2"],
+                  "area_recurrente_km2": recurrente, "area_persistente_km2": [0.0, 0.0, 0.0],
+                  "poblacion_zona_recurrente": [0.0, 0.0, 0.0], "recurrencia_media_pct": list(media)}
+                 ).to_csv(path, index=False)
+
+
+def test_recurrence_changes_count_for_cards_and_pr(tmp_path):
+    prev, cur = tmp_path / "prev", tmp_path / "cur"
+    prev.mkdir(); cur.mkdir()
+    for d in (prev, cur):
+        _impact_csv(d / "guayas_impacto_parroquias.csv", [1.0, 2.0, 3.0])
+    _rec_csv(prev / "guayas_recurrencia_parroquias.csv", [0.5, 0.0, 1.0])
+    # Solo cambia la recurrencia media (pasada nueva sin inundación): ni PR ni fichas
+    _rec_csv(cur / "guayas_recurrencia_parroquias.csv", [0.5, 0.0, 1.0], media=(11.0, 21.0, 31.0))
+    assert pipeline.any_figures_changed(prev, cur) is False
+    assert pipeline.cards_to_regenerate(prev, "guayas", cur) == []
+    # Cambia el área recurrente de D (sin cambio de impacto): PR y ficha de su cantón
+    _rec_csv(cur / "guayas_recurrencia_parroquias.csv", [0.5, 0.0, 1.5])
+    assert pipeline.any_figures_changed(prev, cur) is True
+    assert pipeline.cards_to_regenerate(prev, "guayas", cur) == ["C2"]
+    (prev / "guayas_recurrencia_parroquias.csv").unlink()  # sin recurrencia anterior: todas
+    assert pipeline.cards_to_regenerate(prev, "guayas", cur) is None

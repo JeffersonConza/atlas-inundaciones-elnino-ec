@@ -99,5 +99,6 @@ Formato: contexto → decisión → consecuencias. Estado: ABIERTA / CERRADA.
 ### `D-014` — El bot solo regenera las fichas de los cantones cuyas cifras cambiaron
 - **Estado:** CERRADA (usuario, 2026-12-25)
 - **Decisión:** la actualización semanal pasa `--anterior` con los CSV previos; `pipeline.changed_cantons` compara por parroquia con la misma tolerancia que `figures_changed` y solo se regeneran las fichas de esos cantones. Sin CSV previo o si cambian columnas o parroquias, se regeneran todas. `--todas-las-fichas` fuerza la regeneración completa (usarlo tras cambiar el diseño, las limitaciones o la nota de validación).
+- **Recurrencia:** también cuentan las cifras de recurrencia que muestra la ficha (`area_recurrente_km2`, `area_persistente_km2`, `poblacion_zona_recurrente`; `pipeline.RECURRENCE_CARD_COLUMNS`), tanto para abrir el PR como para elegir fichas. No cuenta `recurrencia_media_pct`, que cambia con cada pasada nueva aunque nada se inunde (observación de agy).
 - **Por qué:** cada ficha lleva fecha y hora de generación, así que regenerarlas todas reescribía ~50 MB de PNG/PDF por actualización; en un invierno el repositorio privado pasaría de 1 GB.
 - **Consecuencias:** la ficha de un cantón sin cambios conserva el corte de su última actualización de cifras; el corte vigente de la provincia está en la web y en `<prov>_impacto_meta.json`.
