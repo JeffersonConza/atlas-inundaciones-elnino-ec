@@ -102,3 +102,10 @@ Formato: contexto → decisión → consecuencias. Estado: ABIERTA / CERRADA.
 - **Recurrencia:** también cuentan las cifras de recurrencia que muestra la ficha (`area_recurrente_km2`, `area_persistente_km2`, `poblacion_zona_recurrente`; `pipeline.RECURRENCE_CARD_COLUMNS`), tanto para abrir el PR como para elegir fichas. No cuenta `recurrencia_media_pct`, que cambia con cada pasada nueva aunque nada se inunde (observación de agy).
 - **Por qué:** cada ficha lleva fecha y hora de generación, así que regenerarlas todas reescribía ~50 MB de PNG/PDF por actualización; en un invierno el repositorio privado pasaría de 1 GB.
 - **Consecuencias:** la ficha de un cantón sin cambios conserva el corte de su última actualización de cifras; el corte vigente de la provincia está en la web y en `<prov>_impacto_meta.json`.
+
+### `D-015` — Identidad visual "Costa al atardecer" y lenguaje cercano
+- **Estado:** CERRADA (usuario, 2026-12-25)
+- **Decisión:** el portal y las fichas dejan la paleta gris azulada genérica por una paleta cálida de la Costa: fondo arena `#FBF6EC`, tinta `#2A2320`, encabezado océano `#123F4A`, acento terracota `#A8432B`, verde manglar `#3F6B4E`, avisos mango `#FCEBC0`/`#6E4206` (tema oscuro "noche de playa": fondo `#1C1815`, superficie `#26211D`, texto `#F3EADB`, acento coral `#E8937A`). Todos los pares de texto superan contraste 4,5:1. Tipografías libres (OFL) alojadas en el repositorio: **Fraunces** (títulos) y **Atkinson Hyperlegible** (texto, pensada para baja visión). Ilustraciones dibujadas en SVG (olas, manglar, lluvia), sin fotos de banco.
+- **Lenguaje:** el texto público no muestra códigos internos (`T-xx`, `D-0xx`, `MVP n`); los títulos se escriben como se le explicaría a un vecino. El aviso "Estimación satelital independiente, no es cifra oficial." y las limitaciones se mantienen intactos.
+- **Firma:** "Proyecto estudiantil independiente", sin nombres ni universidad hasta el respaldo del tutor (`T-03`).
+- **Datos:** los colores de datos siguen siendo semánticos (agua = azul, persistente = oliva, EMSR = rojo), armonizados con la paleta.
