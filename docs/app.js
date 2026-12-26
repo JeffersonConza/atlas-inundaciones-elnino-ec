@@ -89,14 +89,14 @@ const WHATSAPP_CARDS = [
     audio: "./assets/whatsapp/audio/02_durante.mp3",
     audioLabel: "Escuchar: Durante una inundación",
     title: "2. Durante una inundación",
-    source: "Fuentes oficiales: SNGR y ECU 911 (+ consejo general D-008).",
+    source: "Fuentes oficiales: SNGR y ECU 911 (+ un consejo general de seguridad).",
   },
   {
     file: "./assets/whatsapp/03_despues.png",
     audio: "./assets/whatsapp/audio/03_despues.mp3",
     audioLabel: "Escuchar: Después de una inundación",
     title: "3. Después de una inundación",
-    source: "Fuentes oficiales: MSP y SNGR (+ consejo general D-008).",
+    source: "Fuentes oficiales: MSP y SNGR (+ un consejo general de seguridad).",
   },
   {
     file: "./assets/whatsapp/04_mochila.png",
@@ -110,7 +110,7 @@ const WHATSAPP_CARDS = [
     audio: "./assets/whatsapp/audio/05_estafas_911.mp3",
     audioLabel: "Escuchar: Evita estafas y usa bien el 9-1-1",
     title: "5. Evita estafas y usa bien el 9-1-1",
-    source: "Fuentes oficiales: ECU 911, ARCOTEL, SNGR y MINTEL (+ D-008).",
+    source: "Fuentes oficiales: ECU 911, ARCOTEL, SNGR y MINTEL (+ un consejo general de seguridad).",
   },
 ];
 
@@ -353,6 +353,21 @@ function selectProvince(key) {
   loadData();
 }
 
+/* ---------------- Lenguaje público (D-015) ---------------- */
+
+// Quita referencias internas (D-0xx, T-xx, MVP n) de textos de los metadatos.
+function plainText(text) {
+  if (text == null) return "";
+  return String(text)
+    .replace(/\s*\b(?:de\s+|según\s+)?(?:D|T)-\d{2,3}\b/g, "")
+    .replace(/\s*\bMVP\s?\d+\b/g, "")
+    .replace(/\(\s*[;,]\s*/g, "(")
+    .replace(/\s*[;,]\s*\)/g, ")")
+    .replace(/\s*\(\s*\)/g, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
 /* ---------------- Metadatos y KPIs ---------------- */
 
 function renderMetadata(meta) {
@@ -368,18 +383,19 @@ function renderMetadata(meta) {
   setText("period-line", `Periodo: ${meta.fecha_inicio || "2026-08-29"} → ${meta.fecha_corte || "—"}`);
   setText("eyebrow-line", `Ecuador · ${provName} (${nParr} parroquias, ${nCant} cantones)`);
   const genDate = meta.generado_el ? String(meta.generado_el).slice(0, 10) : "";
-  setText("generated-at", `D-009 v${meta.version_esquema || "1.0"}${genDate ? ` · ${genDate}` : ""}`);
+  setText("generated-at", genDate ? `Actualizado: ${genDate}` : "");
+  setText("kpi-heading", `Lo que vio el satélite en ${provName}`);
   setText("btn-reset-map", `Todo ${provName}`);
 
   if (Number.isFinite(toNum(meta.pct_area_sensible_provincia))) {
-    setText("coverage-pill", `Área sensible GFM: ${fmtPct(meta.pct_area_sensible_provincia)}`);
+    setText("coverage-pill", `El radar puede ver el ${fmtPct(meta.pct_area_sensible_provincia)} del territorio`);
   }
 
-  if (meta.metodologia) setText("methodology-text", meta.metodologia);
+  if (meta.metodologia) setText("methodology-text", plainText(meta.metodologia));
   const scopeNote = document.getElementById("scope-note");
   if (scopeNote) {
     if (meta.etiqueta_alcance) {
-      scopeNote.textContent = `Alcance (${provName}): ${meta.etiqueta_alcance}. · ${meta.aviso || DISCLAIMER_TEXT}`;
+      scopeNote.textContent = `Qué mide esto en ${provName}: ${plainText(meta.etiqueta_alcance)}. ${meta.aviso || DISCLAIMER_TEXT}`;
       scopeNote.classList.remove("hidden");
     } else {
       scopeNote.classList.add("hidden");
@@ -392,7 +408,7 @@ function renderMetadata(meta) {
       const km2 = Number.isFinite(toNum(meta.zonas_persistentes_excluidas_km2))
         ? ` (${fmtNum(meta.zonas_persistentes_excluidas_km2, 2)} km² excluidos en ${provName})`
         : "";
-      persNote.innerHTML = `<strong>Zonas persistentes (posibles arrozales / humedales):</strong> ${escapeHtml(meta.criterio_persistentes)}${escapeHtml(km2)}.`;
+      persNote.innerHTML = `<strong>No contamos las zonas con agua casi siempre (posibles arrozales o humedales):</strong> ${escapeHtml(plainText(meta.criterio_persistentes))}${escapeHtml(km2)}.`;
       persNote.classList.remove("hidden");
     } else {
       persNote.classList.add("hidden");
@@ -405,12 +421,12 @@ function renderMetadata(meta) {
     const prefix = usesSens
       ? "(!) Cobertura radar sensible menor al 50 % (máscara de exclusión GFM) → cifras probablemente subestimadas."
       : "(!) Cobertura radar observada menor al 50 % → cifras probablemente subestimadas.";
-    covNote.textContent = meta.nota_cobertura ? `${prefix} ${meta.nota_cobertura}` : prefix;
+    covNote.textContent = meta.nota_cobertura ? `${prefix} ${plainText(meta.nota_cobertura)}` : prefix;
   }
 
   if (meta.nota_validacion) {
     const vBox = document.getElementById("validation-text");
-    if (vBox) vBox.innerHTML = `<strong>Validación (MVP 6):</strong> ${escapeHtml(meta.nota_validacion)}`;
+    if (vBox) vBox.innerHTML = `<strong>Validación:</strong> ${escapeHtml(plainText(meta.nota_validacion))}`;
   }
 
   const srcList = document.getElementById("sources-list");
@@ -442,7 +458,7 @@ function renderMetadata(meta) {
     limList.innerHTML = "";
     lims.forEach((item) => {
       const li = document.createElement("li");
-      li.textContent = item;
+      li.textContent = plainText(item);
       limList.appendChild(li);
     });
   }
@@ -450,12 +466,12 @@ function renderMetadata(meta) {
   const mapIntro = document.getElementById("map-intro");
   if (mapIntro) {
     const emsrPart = prov.emsr
-      ? `, la capa oficial ${prov.emsr.code} (rojo)`
+      ? `; en rojo, el mapa de emergencia de Copernicus (${prov.emsr.code})`
       : "";
     mapIntro.textContent =
-      `Explora las ${nParr} parroquias de ${provName} con las extensiones acumuladas de Copernicus GFM (azul), ` +
-      `las zonas persistentes excluidas por posibles arrozales o humedales (verde oliva)${emsrPart}. ` +
-      "Haz clic en cualquier parroquia para ver sus cifras y abrir su ficha cantonal.";
+      `Las ${nParr} parroquias de ${provName}. En azul, el agua que vio el radar desde agosto; ` +
+      `en verde oliva, zonas con agua casi siempre (posibles arrozales o humedales) que no contamos${emsrPart}. ` +
+      "Toca cualquier parroquia para ver sus cifras y abrir la ficha de su cantón.";
   }
 
   const emsrBtn = document.getElementById("btn-focus-emsr");
@@ -550,18 +566,18 @@ function getMetricColor(metric, val) {
   const n = toNum(val) || 0;
   if (metric === "poblacion_expuesta") {
     const [b1, b2, b3, b4] = state.popBreaks;
-    if (n >= b4) return "#9a3412";
-    if (n >= b3) return "#c2410c";
-    if (n >= b2) return "#ea580c";
-    if (n >= b1) return "#fdba74";
-    return "#f1f5f9";
+    if (n >= b4) return "#7E2E17";
+    if (n >= b3) return "#B9532F";
+    if (n >= b2) return "#DE8E62";
+    if (n >= b1) return "#F2C9A8";
+    return "#F3EADB";
   }
   const [p1, p2, p3] = state.pctBreaks;
-  if (n >= p3) return "#0c4a6e";
-  if (n >= p2) return "#0369a1";
-  if (n >= p1) return "#38bdf8";
-  if (n > 0) return "#bae6fd";
-  return "#f1f5f9";
+  if (n >= p3) return "#123F4A";
+  if (n >= p2) return "#3F8597";
+  if (n >= p1) return "#8DB8C2";
+  if (n > 0) return "#CFE0E3";
+  return "#F3EADB";
 }
 
 function parishStyle(feature) {
@@ -571,7 +587,7 @@ function parishStyle(feature) {
     fillColor: getMetricColor(state.metric, val),
     weight: 1,
     opacity: 0.9,
-    color: getCurrentTheme() === "dark" ? "#64748b" : "#475569",
+    color: getCurrentTheme() === "dark" ? "#8C7E70" : "#6B5D52",
     fillOpacity: 0.55,
   };
 }
@@ -584,33 +600,33 @@ function renderMapLegend() {
   const [p1, p2, p3] = state.pctBreaks;
   const rows = state.metric === "poblacion_expuesta"
     ? [
-      ["#f1f5f9", "0 hab."],
-      ["#fdba74", `${fmtInt(b1)}–${fmtInt(b2 - 1)} hab.`],
-      ["#ea580c", `${fmtInt(b2)}–${fmtInt(b3 - 1)} hab.`],
-      ["#c2410c", `${fmtInt(b3)}–${fmtInt(b4 - 1)} hab.`],
-      ["#9a3412", `≥ ${fmtInt(b4)} hab.`],
+      ["#F3EADB", "0 hab."],
+      ["#F2C9A8", `${fmtInt(b1)}–${fmtInt(b2 - 1)} hab.`],
+      ["#DE8E62", `${fmtInt(b2)}–${fmtInt(b3 - 1)} hab.`],
+      ["#B9532F", `${fmtInt(b3)}–${fmtInt(b4 - 1)} hab.`],
+      ["#7E2E17", `≥ ${fmtInt(b4)} hab.`],
     ]
     : [
-      ["#f1f5f9", "0 %"],
-      ["#bae6fd", `> 0–${fmtNum(p1, p1 < 1 ? 1 : 0)} %`],
-      ["#38bdf8", `${fmtNum(p1, p1 < 1 ? 1 : 0)}–${fmtNum(p2, p2 < 1 ? 1 : 0)} %`],
-      ["#0369a1", `${fmtNum(p2, p2 < 1 ? 1 : 0)}–${fmtNum(p3, p3 < 1 ? 1 : 0)} %`],
-      ["#0c4a6e", `≥ ${fmtNum(p3, p3 < 1 ? 1 : 0)} %`],
+      ["#F3EADB", "0 %"],
+      ["#CFE0E3", `> 0–${fmtNum(p1, p1 < 1 ? 1 : 0)} %`],
+      ["#8DB8C2", `${fmtNum(p1, p1 < 1 ? 1 : 0)}–${fmtNum(p2, p2 < 1 ? 1 : 0)} %`],
+      ["#3F8597", `${fmtNum(p2, p2 < 1 ? 1 : 0)}–${fmtNum(p3, p3 < 1 ? 1 : 0)} %`],
+      ["#123F4A", `≥ ${fmtNum(p3, p3 < 1 ? 1 : 0)} %`],
     ];
   const title = state.metric === "poblacion_expuesta"
     ? "Población expuesta (parroquia)"
     : "% área inundada (parroquia)";
   const emsrRow = prov.emsr && state.emsrLayer
-    ? `<div class="legend-row"><span class="legend-box" style="background:#dc2626; border-color:#7f1d1d;"></span><span>${escapeHtml(prov.emsr.label)}</span></div>`
+    ? `<div class="legend-row"><span class="legend-box" style="background:#B83227; border-color:#6E1D17;"></span><span>${escapeHtml(prov.emsr.label)}</span></div>`
     : "";
   const persRow = state.persLayer
-    ? '<div class="legend-row"><span class="legend-box" style="background:#84cc16; border-color:#3f6212;"></span><span>Agua persistente (excl.)</span></div>'
+    ? '<div class="legend-row"><span class="legend-box" style="background:#8A9A2B; border-color:#5A6619;"></span><span>Agua persistente (excl.)</span></div>'
     : "";
   el.innerHTML = `
     <div class="map-legend-title">${escapeHtml(title)}</div>
     ${rows.map(([c, label]) => `<div class="legend-row"><span class="legend-box" style="background:${c}"></span><span>${escapeHtml(label)}</span></div>`).join("")}
     <div class="legend-row" style="margin-top:0.35rem; padding-top:0.3rem; border-top:1px solid rgba(148,163,184,0.45);">
-      <span class="legend-box" style="background:#0284c7; border-color:#082f49;"></span><span>GFM (radar Sentinel-1)</span>
+      <span class="legend-box" style="background:#1F6F8B; border-color:#0E3D4D;"></span><span>GFM (radar Sentinel-1)</span>
     </div>
     ${persRow}
     ${emsrRow}
@@ -640,7 +656,7 @@ function buildPopupHtml(props) {
     ? fmtPct(props.pct_area_sensible)
     : "—";
   const hasEmsrNote = prov.emsr && canton === prov.emsr.canton && parr.toLowerCase().includes(prov.emsr.parish)
-    ? `<p style="color:#b91c1c; font-weight:600;">${escapeHtml(prov.emsr.note)}</p>`
+    ? `<p style="color:#9A2A20; font-weight:600;">${escapeHtml(prov.emsr.note)}</p>`
     : "";
   const cardBtn = !state.synthetic
     ? `<div class="popup-actions"><button type="button" class="popup-btn" data-open-canton="${escapeHtml(canton)}">Ver ficha de ${escapeHtml(canton)}</button></div>`
@@ -793,7 +809,7 @@ async function initMap(seq) {
         layer.bindPopup(() => buildPopupHtml(props), { maxWidth: 280 });
         layer.on({
           mouseover: (ev) => {
-            ev.target.setStyle({ weight: 2.2, color: "#0f172a", fillOpacity: 0.72 });
+            ev.target.setStyle({ weight: 2.2, color: "#2A2320", fillOpacity: 0.72 });
           },
           mouseout: (ev) => {
             if (state.parrLayer) state.parrLayer.resetStyle(ev.target);
@@ -816,8 +832,8 @@ async function initMap(seq) {
       if (persWrap) persWrap.classList.remove("hidden");
       state.persLayer = L.geoJSON(persData, {
         style: {
-          fillColor: "#84cc16",
-          color: "#3f6212",
+          fillColor: "#8A9A2B",
+          color: "#5A6619",
           weight: 0.65,
           fillOpacity: 0.5,
         },
@@ -825,7 +841,7 @@ async function initMap(seq) {
           layer.bindPopup(
             '<div class="map-popup"><h4>Agua persistente (excluida)</h4>' +
             "<p>Zona con agua en ≥50 % de las pasadas sensibles de GFM (posible arrozal con riego o humedal).</p>" +
-            "<p>Excluida del cálculo de impacto según <strong>D-013</strong>.</p></div>"
+            "<p>No se cuenta en el impacto: probable arrozal o humedal.</p></div>"
           );
         },
       });
@@ -840,8 +856,8 @@ async function initMap(seq) {
       state.gfmLayer = L.geoJSON(gfmData, {
         interactive: false,
         style: {
-          fillColor: "#0284c7",
-          color: "#082f49",
+          fillColor: "#1F6F8B",
+          color: "#0E3D4D",
           weight: 0.7,
           fillOpacity: 0.74,
         },
@@ -854,8 +870,8 @@ async function initMap(seq) {
     if (emsrData && emsrData.features && emsrData.features.length > 0 && prov.emsr) {
       state.emsrLayer = L.geoJSON(emsrData, {
         style: {
-          fillColor: "#dc2626",
-          color: "#7f1d1d",
+          fillColor: "#B83227",
+          color: "#6E1D17",
           weight: 1.2,
           fillOpacity: 0.82,
         },
@@ -1302,7 +1318,7 @@ function bindControls() {
     openLightbox(
       [
         {
-          title: "Acuerdo espacial GFM vs. Copernicus EMS (Figura 1, T-60)",
+          title: "Acuerdo espacial GFM vs. Copernicus EMS (Figura 1)",
           subtitle: "a) Milagro (EMSR936, misma pasada Sentinel-1 17-nov) · b) San Vicente (EMSR939, PlanetScope 8-dic)",
           img: "./assets/validacion/fig1_acuerdo_gfm_ems.png",
           png: "./assets/validacion/fig1_acuerdo_gfm_ems.png",

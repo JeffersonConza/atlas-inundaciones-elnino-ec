@@ -6,7 +6,10 @@
   <title>Atlas de inundaciones El Niño 2026–27 — Ecuador (Manabí, Guayas y Los Ríos)</title>
   <meta name="description" content="Estimación satelital independiente de exposición por inundación en Manabí, Guayas y Los Ríos (Ecuador) a partir de Copernicus GFM, EMS Rapid Mapping, WorldPop, OpenStreetMap y ESA WorldCover.">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <link rel="preload" href="./assets/fonts/fraunces-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="./assets/fonts/atkinson-hyperlegible-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./styles.css">
+  <meta name="theme-color" content="#123F4A">
 </head>
 <body>
   <header class="site-header">
@@ -20,6 +23,19 @@
         Tema oscuro
       </button>
     </div>
+    <svg class="header-art" viewBox="0 0 150 96" aria-hidden="true" focusable="false">
+      <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M44 58a26 26 0 0 1 52 0" stroke="#F2B29F" stroke-width="2.4"/>
+        <path d="M58 30l-1.5-6M70 27.5V21M82 30l1.5-6M94 36.5l4-4.5M46 36.5l-4-4.5" stroke="#F2B29F" stroke-width="2"/>
+        <path d="M18 66c8-5 14-5 22 0s14 5 22 0 14-5 22 0 14 5 22 0 14-5 22 0" stroke="#FCEBC0" stroke-width="2.4"/>
+        <path d="M30 78c8-4 13-4 21 0s13 4 21 0 13-4 21 0 13 4 21 0" stroke="#D9CDB8" stroke-width="2" opacity=".8"/>
+        <path d="M112 14l-3 8M122 10l-3 8M132 16l-3 8M117 28l-2.5 7M127 26l-2.5 7" stroke="#D9CDB8" stroke-width="1.8" opacity=".85"/>
+        <path d="M128 64c0-10 1-18 4-26M132 38c-6-2-11 0-14 4M132 38c5-4 11-4 14 0M132 38c-2-5-1-9 2-12M126 64c-3-3-6-3-8 0M134 64c3-3 6-3 8 0" stroke="#8DBA9A" stroke-width="2"/>
+      </g>
+    </svg>
+    <svg class="header-wave" viewBox="0 0 1200 34" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+      <path d="M0 18 C 150 4, 300 30, 450 16 S 750 2, 900 16 S 1110 30, 1200 14 V34 H0 Z" fill="currentColor"/>
+    </svg>
   </header>
 
   <div class="disclaimer-bar" role="note">
@@ -43,12 +59,12 @@
   <nav class="section-nav" aria-label="Navegación de secciones">
     <div class="container nav-inner">
       <a class="nav-link" href="#resumen">Resumen</a>
-      <a class="nav-link" href="#mapa">Mapa interactivo</a>
-      <a class="nav-link" href="#cantones">Cantones y fichas</a>
-      <a class="nav-link" href="#validacion">Validación</a>
-      <a class="nav-link" href="#guia">Guía WhatsApp</a>
-      <a class="nav-link" href="#metodologia">Metodología</a>
-      <span id="generated-at" class="nav-pill-meta">D-009 v1.0</span>
+      <a class="nav-link" href="#mapa">Mapa</a>
+      <a class="nav-link" href="#cantones">Tu cantón</a>
+      <a class="nav-link" href="#validacion">¿Es confiable?</a>
+      <a class="nav-link" href="#guia">Guía para WhatsApp</a>
+      <a class="nav-link" href="#metodologia">Cómo lo hicimos</a>
+      <span id="generated-at" class="nav-pill-meta"></span>
     </div>
   </nav>
 
@@ -59,34 +75,34 @@
   <main class="container">
     <section id="resumen" aria-labelledby="kpi-heading" class="section">
       <div class="section-head">
-        <h2 id="kpi-heading">Resumen provincial</h2>
-        <span id="coverage-pill" class="meta-pill">Cobertura sensible GFM</span>
+        <h2 id="kpi-heading">Lo que vio el satélite</h2>
+        <span id="coverage-pill" class="meta-pill">Lo que alcanza a ver el radar</span>
       </div>
       <p id="scope-note" class="scope-note hidden"></p>
       <p id="persistent-note" class="persistent-note hidden"></p>
       <div class="kpi-grid" id="kpi-grid">
         <article class="kpi-card">
-          <span class="kpi-label">Área inundada</span>
+          <span class="kpi-label">Área bajo el agua</span>
           <strong class="kpi-value" id="kpi-flood">—</strong>
           <span class="kpi-sub" id="kpi-flood-sub">Pendiente de datos GFM</span>
         </article>
         <article class="kpi-card">
-          <span class="kpi-label">Población expuesta</span>
+          <span class="kpi-label">Personas en la zona</span>
           <strong class="kpi-value" id="kpi-pop">—</strong>
           <span class="kpi-sub" id="kpi-pop-sub">Base: WorldPop R2025A 2026</span>
         </article>
         <article class="kpi-card">
-          <span class="kpi-label">Escuelas (OSM)</span>
+          <span class="kpi-label">Escuelas</span>
           <strong class="kpi-value" id="kpi-schools">—</strong>
           <span class="kpi-sub" id="kpi-schools-sub">Intersección sin buffer</span>
         </article>
         <article class="kpi-card">
-          <span class="kpi-label">Salud (OSM)</span>
+          <span class="kpi-label">Centros de salud</span>
           <strong class="kpi-value" id="kpi-health">—</strong>
           <span class="kpi-sub" id="kpi-health-sub">Intersección sin buffer</span>
         </article>
         <article class="kpi-card">
-          <span class="kpi-label">Vías en inundación</span>
+          <span class="kpi-label">Vías con agua</span>
           <strong class="kpi-value" id="kpi-roads">—</strong>
           <span class="kpi-sub" id="kpi-roads-sub">Longitud en EPSG:32717</span>
         </article>
@@ -100,14 +116,14 @@
 
     <section id="mapa" aria-labelledby="map-heading" class="section">
       <div class="section-head">
-        <h2 id="map-heading">Mapa interactivo de inundación</h2>
+        <h2 id="map-heading">Dónde se acumuló el agua</h2>
         <div class="toolbar-group">
           <button type="button" class="btn btn-sm" id="btn-reset-map">Toda la provincia</button>
           <button type="button" class="btn btn-sm btn-emsr hidden" id="btn-focus-emsr">EMSR complementario</button>
         </div>
       </div>
       <p class="section-intro" id="map-intro">
-        Explora las parroquias de la provincia seleccionada con las extensiones acumuladas de Copernicus GFM (azul), las zonas persistentes excluidas por posibles arrozales o humedales (verde oliva) y la capa oficial EMSR complementaria (rojo) cuando aplica. Haz clic en cualquier parroquia para ver sus cifras y abrir su ficha cantonal.
+        En azul, el agua que vio el radar desde agosto; en verde oliva, zonas con agua casi siempre (posibles arrozales o humedales) que no contamos; en rojo, los mapas de Copernicus de emergencia cuando existen. Toca cualquier parroquia para ver sus cifras y abrir la ficha de su cantón.
       </p>
 
       <div class="map-card">
@@ -120,7 +136,7 @@
           </div>
 
           <div class="toolbar-group">
-            <label class="toolbar-label" for="map-metric-select">Coropleta</label>
+            <label class="toolbar-label" for="map-metric-select">Colorear por</label>
             <select id="map-metric-select" class="select-input" aria-label="Indicador del mapa">
               <option value="pct_inundada">% área inundada</option>
               <option value="poblacion_expuesta">Población expuesta</option>
@@ -143,11 +159,11 @@
             </label>
             <label class="layer-toggle">
               <input type="checkbox" id="toggle-gfm" checked>
-              <span class="swatch swatch-gfm"></span> GFM radar
+              <span class="swatch swatch-gfm"></span> Agua vista por radar
             </label>
             <label class="layer-toggle" id="toggle-pers-wrap">
               <input type="checkbox" id="toggle-pers" checked>
-              <span class="swatch swatch-pers"></span> Agua persistente (excl.)
+              <span class="swatch swatch-pers"></span> Agua casi permanente (no se cuenta)
             </label>
             <label class="layer-toggle hidden" id="toggle-emsr-wrap">
               <input type="checkbox" id="toggle-emsr" checked>
@@ -170,7 +186,7 @@
 
     <section id="cantones" aria-labelledby="cantons-heading" class="section">
       <div class="section-head">
-        <h2 id="cantons-heading">Detalle por cantón y fichas descargables</h2>
+        <h2 id="cantons-heading">Tu cantón, en una página</h2>
         <div class="toolbar-group">
           <input type="search" id="canton-search" class="search-input" placeholder="Buscar cantón…" aria-label="Buscar cantón">
         </div>
@@ -211,11 +227,11 @@
 
     <section id="validacion" aria-labelledby="val-heading" class="section">
       <div class="section-head">
-        <h2 id="val-heading">Validación técnica (T-20 / T-60)</h2>
+        <h2 id="val-heading">¿Qué tan confiable es?</h2>
         <span class="meta-pill">GFM frente a Copernicus EMS</span>
       </div>
       <p class="section-intro">
-        Evaluación independiente del método Copernicus GFM frente a delineaciones de Rapid Mapping en Milagro (<code>EMSR936</code>, Guayas) y chequeo cualitativo en San Vicente (<code>EMSR939</code>, Manabí).
+        Comparamos lo que detecta el radar (Copernicus GFM) con los mapas que dibujaron especialistas de Copernicus para Milagro (<code>EMSR936</code>, Guayas) y San Vicente (<code>EMSR939</code>, Manabí). En pocas palabras: lo que marca casi siempre es agua real, pero se le escapa una parte.
       </p>
 
       <div class="val-grid">
@@ -250,7 +266,7 @@
               <strong>Subestimación (~25–35 %):</strong> en Milagro, el <strong>32 %</strong> del área omitida cae dentro de la máscara de exclusión de GFM; el resto ocurre en bordes o agua somera bajo vegetación.
             </div>
             <div class="bullet-card">
-              <strong>Crecidas súbitas urbanas fuera de alcance:</strong> en San Vicente (<code>EMSR939</code>, 8-dic), GFM detectó 0 km² frente a 1,16 km² de PlanetScope (<strong>60 %</strong> en zona excluida). Por eso el atlas integra EMSR como capa complementaria (<code>D-011</code>).
+              <strong>Crecidas súbitas urbanas fuera de alcance:</strong> en San Vicente (<code>EMSR939</code>, 8-dic), GFM detectó 0 km² frente a 1,16 km² de PlanetScope (<strong>60 %</strong> en zona excluida). Por eso el atlas suma esos mapas de Copernicus como capa complementaria.
             </div>
           </div>
         </div>
@@ -269,18 +285,18 @@
 
     <section id="guia" aria-labelledby="guide-heading" class="section">
       <div class="section-head">
-        <h2 id="guide-heading">Guía visual de preparación para WhatsApp (MVP 4)</h2>
-        <span class="meta-pill">5 tarjetas · 5 notas de voz MP3</span>
+        <h2 id="guide-heading">Guía para compartir por WhatsApp</h2>
+        <span class="meta-pill">5 tarjetas · 5 notas de voz</span>
       </div>
       <p class="section-intro">
-        Material listo para compartir en grupos barriales de la Costa ecuatoriana, elaborado a partir de fuentes oficiales verificadas (SNGR, ECU 911, MSP, ARCOTEL y MINTEL) más 3 recomendaciones generales de seguridad (<code>D-008</code>). Cada tarjeta incluye su nota de voz en MP3 para escuchar y reenviar (voz generada con inteligencia artificial).
+        Para mandar al grupo del barrio, de la familia o del trabajo. Todo sale de fuentes oficiales (SNGR, ECU 911, MSP, ARCOTEL y MINTEL), más 3 consejos generales de seguridad. Cada tarjeta trae su nota de voz para escuchar y reenviar (voz generada con inteligencia artificial).
       </p>
       <div id="wa-grid" class="wa-grid"></div>
     </section>
 
     <section id="metodologia" aria-labelledby="method-heading" class="section two-col">
       <div class="panel">
-        <h2 id="method-heading">Metodología y fuentes</h2>
+        <h2 id="method-heading">Cómo lo hicimos</h2>
         <p id="methodology-text">
           Extensión máxima acumulada de inundación (Copernicus GFM; excluye el agua permanente según la máscara de referencia de GFM) cruzada con población por fracción de píxel (WorldPop R2025A 2026), infraestructura OpenStreetMap por intersección sin buffer y cultivos anuales (ESA WorldCover 2021, clase 40).
         </p>
@@ -292,12 +308,12 @@
           <li><strong>Límites:</strong> INEC vía HDX COD-AB Ecuador (75 parroquias, 22 cantones).</li>
         </ul>
         <p class="validation-box" id="validation-text">
-          <strong>Validación (MVP 6):</strong> comparación del método GFM frente a Copernicus EMS Rapid Mapping EMSR936 (Milagro, Guayas) y chequeo cualitativo frente a EMSR939 (San Vicente, Manabí).
+          <strong>Validación:</strong> comparación del método GFM frente a Copernicus EMS Rapid Mapping EMSR936 (Milagro, Guayas) y chequeo cualitativo frente a EMSR939 (San Vicente, Manabí).
         </p>
       </div>
 
       <div class="panel">
-        <h2>Limitaciones conocidas</h2>
+        <h2>Lo que este mapa no ve</h2>
         <ul id="limitations-list" class="clean-list">
           <li>El radar Sentinel-1 subestima la inundación en zonas urbanas (agua entre edificios).</li>
           <li>Sentinel-1 no pasa a diario: inundaciones breves pueden no quedar registradas.</li>
@@ -306,7 +322,7 @@
           <li>GFM solo detecta agua fuera de su máscara de exclusión (relieve alto sobre el drenaje, vegetación densa, zonas urbanas, sombra de radar): las cifras son un mínimo detectado en llanuras.</li>
           <li>Se excluyen del impacto las zonas con agua en el 50 % o más de las pasadas (posibles arrozales con riego o humedales, capa zonas_persistentes); en zonas arroceras parte del área restante aún puede ser riego y no inundación.</li>
         </ul>
-        <h3>Transparencia y uso responsable</h3>
+        <h3>Úsalo con cuidado</h3>
         <p style="font-size:0.88rem; color:var(--text-muted); margin:0;">
           Este portal presenta estimaciones académicas independientes como complemento técnico. Las alertas, evacuaciones y cifras oficiales de emergencia corresponden exclusivamente a la <strong>SNGR</strong> y al <strong>ECU 911</strong>.
         </p>
@@ -314,14 +330,19 @@
     </section>
   </main>
 
+  <svg class="wave-divider" viewBox="0 0 420 18" aria-hidden="true" focusable="false">
+    <path d="M2 10c18-10 32-10 50 0s32 10 50 0 32-10 50 0 32 10 50 0 32-10 50 0 32 10 50 0 32-10 50 0 32 10 50 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+  </svg>
+
   <footer class="site-footer">
     <div class="container">
+      <p class="footer-sign">Proyecto estudiantil independiente · hecho con cariño <span class="heart" aria-hidden="true">♥</span> por la Costa ecuatoriana</p>
       <p>
         <strong>Estimación satelital independiente, no es cifra oficial.</strong>
         Código bajo licencia MIT · Datos producidos bajo CC-BY 4.0 · Datos de terceros según sus licencias (Copernicus, WorldPop, OpenStreetMap/ODbL, ESA WorldCover).
       </p>
       <p>
-        Repositorio fuente privado hasta revisión previa con la SNGR (<code>D-001</code> / <code>AGENTS.md</code> §4.2).
+        Antes de difundir estos resultados se comparten con la Secretaría Nacional de Gestión de Riesgos (SNGR). Mapa base: Esri.
       </p>
     </div>
   </footer>
